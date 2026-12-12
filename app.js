@@ -1,11 +1,11 @@
 /* ============================================================================
    AR Camera Duel 2v2 - ไฟล์ควบคุมระบบเกมหลัก (app.js)
-   รองรับ iOS Safari, Android Chrome, WebRTC (PeerJS v1.5.4),
-   MediaPipe Face Detection และ Firebase Realtime Database (SDK v10 Compat)
+   โหมด First-Person AR กล้องหลังเต็มจอ (Landscape) + MediaPipe Face Detection
+   + Firebase Realtime Database + PeerJS (สำหรับโหมดคนดู Spectator)
    ============================================================================ */
 
 // ============================================================================
-// 1. ตั้งค่า Firebase Realtime Database (นำค่าจาก Firebase Console มาวางที่นี่)
+// 1. ตั้งค่า Firebase Realtime Database (เชื่อมต่อกับโปรเจกต์ ar-camera-duel แล้ว)
 // ============================================================================
 const firebaseConfig = {
   apiKey: "AIzaSyB9RJ-ng9__Ra3z6dL_j23L4uxR88FLq8o",
@@ -17,7 +17,6 @@ const firebaseConfig = {
   appId: "1:666448085628:web:77a2490d22d92686e8bff9"
 };
 
-// ตรวจสอบว่าผู้ใช้กรอกค่า firebaseConfig แล้วหรือยัง
 const isFirebaseConfigured =
   firebaseConfig.apiKey &&
   !firebaseConfig.apiKey.includes("YOUR_") &&
@@ -31,29 +30,19 @@ if (isFirebaseConfigured) {
 }
 
 // ============================================================================
-// 2. ตั้งค่า PeerJS (WebRTC) พร้อม Google Public STUN และโครงสร้าง TURN Server
+// 2. ตั้งค่า PeerJS (WebRTC) สำหรับส่งภาพกล้องหลังไปให้คนดู (Spectator)
 // ============================================================================
 const PEER_CONFIG = {
   debug: 1,
   config: {
     iceServers: [
-      // Public STUN Server ของ Google (ใช้งานฟรี)
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
-      { urls: "stun:stun2.l.google.com:19302" },
-
-      // ----------------------------------------------------------------------
-      // ช่องสำหรับใส่ TURN Server (จำเป็นเมื่อเล่นข้ามเครือข่าย 4G/5G กับ Wi-Fi)
-      // สามารถสมัครฟรีได้ที่ Metered.ca หรือ Twilio แล้วนำมาปลดคอมเมนต์ด้านล่าง
-      // ----------------------------------------------------------------------
+      { urls: "stun:stun2.l.google.com:19302" }
+      // ช่องสำหรับใส่ TURN Server (กรณีเล่นข้ามเครือข่าย 4G/5G กับ Wi-Fi)
       /*
-      {
+      ,{
         urls: "turn:a.relay.metered.ca:80",
-        username: "YOUR_TURN_USERNAME",
-        credential: "YOUR_TURN_PASSWORD"
-      },
-      {
-        urls: "turn:a.relay.metered.ca:443?transport=tcp",
         username: "YOUR_TURN_USERNAME",
         credential: "YOUR_TURN_PASSWORD"
       }
@@ -63,57 +52,63 @@ const PEER_CONFIG = {
 };
 
 // ============================================================================
-// 3. ค่าคงที่กติกาเกมและสกิล
+// 3. ค่าคงที่กติกาเกม คะแนน Score และสกิล
 // ============================================================================
 const CHARGE_THRESHOLD_MS = 1200; // กดแช่เกิน 1.2 วินาทีเพื่อยิงชาร์จพลัง
 const NORMAL_DAMAGE = 15;         // ดาเมจยิงปกติ
 const CHARGED_DAMAGE = 45;        // ดาเมจยิงชาร์จพลัง
 const HEADSHOT_MULTIPLIER = 2.5;  // ตัวคูณดาเมจ Headshot (เมื่อปิด One-Shot)
-const CHARGE_RING_CIRCUMFERENCE = 2 * Math.PI * 36; // เส้นรอบวงเกจชาร์จ (r=36)
+const CHARGE_RING_CIRCUMFERENCE = 2 * Math.PI * 36;
+
+const SCORE_POINTS = {
+  bodyNormal: 10,   // ยิงโดนลำตัวปกติ +10 คะแนน
+  bodyCharged: 25,  // ยิงโดนลำตัวแบบชาร์จ +25 คะแนน
+  headshot: 50,     // ยิงโดนหัว (Headshot) +50 คะแนน
+  winRound: 100     // ชนะรอบ +100 คะแนน
+};
 
 const SKILL_COOLDOWNS = {
-  poison: 12000,  // คูลดาวน์ติดพิษ 12 วินาที
-  stun: 15000,    // คูลดาวน์สตั๊น 15 วินาที
-  stealth: 14000  // คูลดาวน์หายตัว 14 วินาที
+  poison: 12000,
+  stun: 15000,
+  stealth: 14000
 };
 
 // ============================================================================
 // 4. ตัวแปรสถานะของเกม (Game State)
 // ============================================================================
 const state = {
-  selectedMode: "1v1",      // โหมดที่เลือกใน Lobby ('1v1' หรือ '2v2')
-  roomCode: null,           // รหัสห้อง 4 ตัวอักษร
-  roomMode: "1v1",          // โหมดของห้องปัจจุบัน
+  selectedMode: "1v1",
+  roomCode: null,
+  roomMode: "1v1",
   role: "player",           // 'player' หรือ 'spectator'
-  playerId: null,           // ไอดีผู้เล่น/คนดู (ใช้เป็น PeerJS ID ด้วย)
-  nickname: "",             // ชื่อเล่น
-  team: null,               // 'blue' หรือ 'red' (null สำหรับคนดู)
-  facingMode: "user",       // กล้องหน้า ('user') หรือกล้องหลัง ('environment')
+  playerId: null,
+  nickname: "",
+  team: null,               // 'blue' หรือ 'red'
 
-  // กติกาที่ซิงก์มาจาก Admin Dashboard
   settings: {
     startingHp: 100,
     oneShotHeadshot: true
   },
 
-  // ข้อมูลห้องล่าสุดจาก Firebase
   roomData: null,
   matchEnded: false,
+  lastRoundId: 1,
+  opponentReadyNotified: false,
+  selectedEnemyId: null,    // เป้าหมายศัตรูที่ล็อกอยู่ (ใช้ในโหมด 2v2)
   myHeadshotsInMatch: 0,
+  myScoreInMatch: 0,
 
-  // WebRTC & Media
+  // WebRTC & กล้องหลัง
   peer: null,
   localStream: null,
-  activeCalls: {},          // { remotePeerId: MediaConnection }
-  remoteStreams: {},        // { remotePeerId: MediaStream }
+  activeCalls: {},
+  remoteStreams: {},
 
-  // MediaPipe Face Detection & Hitboxes
+  // MediaPipe Face Detection บนกล้องหลังของเราเอง
   faceDetection: null,
   aiRunning: false,
   aiBusy: false,
-  aiScanIndex: 0,           // ใช้สลับสแกนศัตรู 2 ช่องในโหมด 2v2
-  aiCurrentTargetId: null,
-  hitboxes: {},             // { enemyId: { head: {x,y,w,h}, body: {x,y,w,h}, updatedAt } }
+  detectedTargets: [],      // รายการกรอบ { head, body } ที่ตรวจจับได้จากกล้องหลัง
 
   // กลไกยิงและชาร์จพลัง
   isCharging: false,
@@ -121,7 +116,7 @@ const state = {
   chargeRafId: null,
 
   // สกิลและสถานะผิดปกติ
-  armedSkill: null,         // 'poison' หรือ 'stun' ที่บัฟกระสุนนัดถัดไป
+  armedSkill: null,
   skillReadyAt: { poison: 0, stun: 0, stealth: 0 },
   cooldownInterval: null,
   isStunned: false,
@@ -131,11 +126,9 @@ const state = {
   lastProcessedEventId: null,
   lastKnownHp: null,
 
-  // กล่องพยาบาลจาก Admin Event
   medkitActive: false,
   flipTimeoutId: null,
 
-  // Firebase listeners สำหรับถอดออกเมื่อออกจากห้อง
   roomRef: null,
   chatRef: null,
   eventRef: null
@@ -157,18 +150,26 @@ const dom = {
   btnJoinRoom: document.getElementById("btn-join-room"),
   btnSpectateRoom: document.getElementById("btn-spectate-room"),
 
-  videoGrid: document.getElementById("video-grid"),
-  selfPipWrapper: document.getElementById("self-pip-wrapper"),
-  selfVideo: document.getElementById("self-video"),
+  btnIgnorePortrait: document.getElementById("btn-ignore-portrait"),
+  arCameraStage: document.getElementById("ar-camera-stage"),
+  arVideo: document.getElementById("ar-video"),
+  arHitboxCanvas: document.getElementById("ar-hitbox-canvas"),
+  spectatorVideoGrid: document.getElementById("spectator-video-grid"),
+
   roomBadge: document.getElementById("room-badge"),
-  btnSwitchCam: document.getElementById("btn-switch-cam"),
-  btnLeaveRoom: document.getElementById("btn-leave-room"),
+  myScoreVal: document.getElementById("my-score-val"),
+  blueScoreLabel: document.getElementById("blue-score-label"),
+  redScoreLabel: document.getElementById("red-score-label"),
   bluePlayersHp: document.getElementById("blue-players-hp"),
   redPlayersHp: document.getElementById("red-players-hp"),
-  blueTeamStatus: document.getElementById("blue-team-status"),
-  redTeamStatus: document.getElementById("red-team-status"),
+  btnFullscreen: document.getElementById("btn-fullscreen"),
+  btnLeaveRoom: document.getElementById("btn-leave-room"),
 
+  targetSelectorBar: document.getElementById("target-selector-bar"),
+  waitingOpponentPill: document.getElementById("waiting-opponent-pill"),
+  waitingCode: document.getElementById("waiting-code"),
   eventBanner: document.getElementById("event-banner"),
+
   crosshairContainer: document.getElementById("crosshair-container"),
   chargeRingProgress: document.getElementById("charge-ring-progress"),
   hitFeedback: document.getElementById("hit-feedback"),
@@ -193,14 +194,14 @@ const dom = {
   gameoverModal: document.getElementById("gameover-modal"),
   gameoverTitle: document.getElementById("gameover-title"),
   gameoverDesc: document.getElementById("gameover-desc"),
+  btnRematch: document.getElementById("btn-rematch"),
   btnBackLobby: document.getElementById("btn-back-lobby")
 };
 
 // ============================================================================
-// 6. เริ่มต้นแอปพลิเคชันและผูก Event หน้า Lobby
+// 6. เริ่มต้นแอปพลิเคชัน
 // ============================================================================
 function initApp() {
-  // แสดงเตือนถ้ายังไม่ได้ใส่ firebaseConfig
   if (!isFirebaseConfigured) {
     dom.configWarning.classList.remove("hidden");
   } else {
@@ -208,11 +209,9 @@ function initApp() {
     listenLeaderboard();
   }
 
-  // โหลดชื่อเล่นที่เคยกรอกไว้
   const savedName = localStorage.getItem("ar_duel_nickname");
   if (savedName) dom.nicknameInput.value = savedName;
 
-  // สลับโหมด 1v1 / 2v2
   dom.modeBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       dom.modeBtns.forEach((b) => b.classList.remove("active"));
@@ -221,31 +220,30 @@ function initApp() {
     });
   });
 
-  // ปุ่มสร้างห้อง / เข้าร่วมสู้ / เข้าชม
   dom.btnCreateRoom.addEventListener("click", handleCreateRoom);
   dom.btnJoinRoom.addEventListener("click", handleJoinRoom);
   dom.btnSpectateRoom.addEventListener("click", handleSpectateRoom);
 
-  // ปุ่มในหน้าจอเกม
-  dom.btnSwitchCam.addEventListener("click", switchCamera);
+  dom.btnIgnorePortrait.addEventListener("click", () => {
+    dom.gameScreen.classList.add("ignore-portrait");
+  });
+
+  dom.btnFullscreen.addEventListener("click", requestLandscapeFullscreen);
   dom.btnLeaveRoom.addEventListener("click", () => leaveRoom(false));
   dom.btnBackLobby.addEventListener("click", () => leaveRoom(false));
+  dom.btnRematch.addEventListener("click", handleRematch);
 
-  // ผูกปุ่มสกิล 3 ปุ่ม
   dom.skillPoison.addEventListener("click", () => activateSkill("poison"));
   dom.skillStun.addEventListener("click", () => activateSkill("stun"));
   dom.skillStealth.addEventListener("click", () => activateSkill("stealth"));
 
-  // ผูกปุ่มยิง FIRE (รองรับทั้ง Touch มือถือและ Mouse)
   setupFireButtonEvents();
 
-  // ผูกช่องแชตคนดู
   dom.spectatorChatSend.addEventListener("click", sendSpectatorChat);
   dom.spectatorChatInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") sendSpectatorChat();
   });
 
-  // ล้างข้อมูลผู้เล่นอัตโนมัติเมื่อปิดหน้าเว็บ
   window.addEventListener("beforeunload", () => {
     if (state.roomCode && state.playerId && db) {
       const path = state.role === "player" ? "players" : "spectators";
@@ -254,8 +252,23 @@ function initApp() {
   });
 }
 
+// ขอเข้าโหมดเต็มจอและล็อกแนวนอน (Landscape) บน Android Chrome / เบราว์เซอร์ที่รองรับ
+async function requestLandscapeFullscreen() {
+  try {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && el.requestFullscreen) {
+      await el.requestFullscreen();
+    }
+    if (screen.orientation && screen.orientation.lock) {
+      await screen.orientation.lock("landscape");
+    }
+  } catch (_) {
+    // iOS Safari ไม่อนุญาตให้ล็อกจอผ่านโค้ด แต่จะมี rotate-overlay ช่วยแนะนำให้หมุนจอแทน
+  }
+}
+
 // ============================================================================
-// 7. ฟังค่ากติกาจาก Admin และตาราง Leaderboard Top 10
+// 7. ซิงก์ค่ากติกาและ Leaderboard (เรียงตาม Score / ชนะ / Headshot)
 // ============================================================================
 function listenSettings() {
   db.ref("settings").on("value", (snap) => {
@@ -272,7 +285,7 @@ function listenLeaderboard() {
     const data = snap.val() || {};
     const list = Object.values(data)
       .sort((a, b) => {
-        // เรียงตามจำนวนชนะก่อน หากเท่ากันเรียงตามจำนวน Headshot
+        if ((b.score || 0) !== (a.score || 0)) return (b.score || 0) - (a.score || 0);
         if ((b.wins || 0) !== (a.wins || 0)) return (b.wins || 0) - (a.wins || 0);
         return (b.headshots || 0) - (a.headshots || 0);
       })
@@ -280,7 +293,7 @@ function listenLeaderboard() {
 
     if (list.length === 0) {
       dom.leaderboardBody.innerHTML = `
-        <tr><td colspan="4" style="text-align:center; color:#94a3b8; padding:12px;">ยังไม่มีสถิติการแข่งขัน</td></tr>
+        <tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:12px;">ยังไม่มีสถิติการแข่งขัน</td></tr>
       `;
       return;
     }
@@ -292,6 +305,7 @@ function listenLeaderboard() {
           <tr>
             <td class="${rankClass}">${idx + 1}</td>
             <td>${escapeHtml(item.name || "ผู้เล่น")}</td>
+            <td class="num" style="color:#fbbf24; font-weight:700;">${item.score || 0}</td>
             <td class="num">${item.wins || 0}</td>
             <td class="num">${item.headshots || 0}</td>
           </tr>
@@ -302,7 +316,7 @@ function listenLeaderboard() {
 }
 
 // ============================================================================
-// 8. ระบบสร้างห้อง เข้าร่วมสู้ และเข้าชม (Spectator)
+// 8. สร้างห้อง / เข้าร่วมสู้ / เข้าชม
 // ============================================================================
 function validateNickname() {
   const name = dom.nicknameInput.value.trim();
@@ -321,7 +335,7 @@ function showLobbyError(msg) {
 }
 
 function generateRoomCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // ตัดตัวอักษรสับสน O/0/I/1
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
   for (let i = 0; i < 4; i++) {
     code += chars.charAt(Math.floor(Math.random() * chars.length));
@@ -347,6 +361,7 @@ async function handleCreateRoom() {
       code,
       mode,
       maxPlayers,
+      roundId: 1,
       status: "playing",
       createdAt: Date.now(),
       startingHp: state.settings.startingHp
@@ -384,7 +399,6 @@ async function handleJoinRoom() {
       return showLobbyError("ห้องเต็มแล้ว! สามารถกดปุ่ม 'เข้าชม (คนดู)' ได้");
     }
 
-    // จัดทีมอัตโนมัติตามช่องว่าง (BLUE vs RED)
     const blueCount = players.filter((p) => p.team === "blue").length;
     const redCount = players.filter((p) => p.team === "red").length;
     const team = blueCount <= redCount ? "blue" : "red";
@@ -429,7 +443,7 @@ async function handleSpectateRoom() {
 }
 
 // ============================================================================
-// 9. เข้าสู่หน้าจอเกม (เตรียมกล้อง, PeerJS, MediaPipe และ Firebase Listeners)
+// 9. เข้าสู่หน้าจอเกมแนวนอน (เปิดกล้องหลังเต็มจอทันที ไม่ใช้กล้องหน้า)
 // ============================================================================
 async function enterGameArena({ roomCode, roomMode, role, team, nickname, startingHp }) {
   state.roomCode = roomCode;
@@ -439,57 +453,66 @@ async function enterGameArena({ roomCode, roomMode, role, team, nickname, starti
   state.nickname = nickname;
   state.playerId = generatePeerId(role === "player" ? "p" : "s");
   state.matchEnded = false;
+  state.opponentReadyNotified = false;
+  state.selectedEnemyId = null;
   state.myHeadshotsInMatch = 0;
+  state.myScoreInMatch = 0;
   state.lastKnownHp = startingHp;
   state.armedSkill = null;
   state.skillReadyAt = { poison: 0, stun: 0, stealth: 0 };
-  state.hitboxes = {};
+  state.detectedTargets = [];
   state.activeCalls = {};
   state.remoteStreams = {};
 
-  // ถ้าเป็นผู้เล่น ต้องขอสิทธิ์เปิดกล้องก่อน
+  // ผู้เล่น: เปิดกล้องหลัง (environment) เต็มจอทันที
   if (role === "player") {
     try {
-      await startLocalCamera(state.facingMode);
+      await startRearCamera();
     } catch (err) {
-      showLobbyError("ไม่สามารถเปิดกล้องได้ (ต้องใช้งานผ่าน HTTPS และอนุญาตสิทธิ์กล้อง)");
+      showLobbyError("ไม่สามารถเปิดกล้องหลังได้ (กรุณาเปิดผ่าน HTTPS และอนุญาตสิทธิ์กล้อง)");
       return;
     }
   }
 
-  // สลับหน้าจอจาก Lobby ไปหน้าจอเกม
+  // พยายามล็อกแนวนอน + เต็มจอ (ทำงานทันทีบน Android Chrome)
+  requestLandscapeFullscreen();
+
   dom.lobbyScreen.classList.add("hidden");
   dom.gameScreen.classList.remove("hidden");
+  dom.gameScreen.classList.remove("ignore-portrait");
   dom.gameoverModal.classList.add("hidden");
   dom.playerChatOverlay.innerHTML = "";
-  dom.videoGrid.innerHTML = "";
+  dom.spectatorVideoGrid.innerHTML = "";
 
-  const teamLabel = role === "spectator" ? "คนดู 👁️" : team === "blue" ? "BLUE 🔵" : "RED 🔴";
-  dom.roomBadge.textContent = `ห้อง: ${roomCode} (${roomMode.toUpperCase()}) • ${teamLabel}`;
+  dom.roomBadge.textContent = `ห้อง: ${roomCode}`;
+  dom.waitingCode.textContent = roomCode;
+  dom.myScoreVal.textContent = "0";
 
-  // ปรับการแสดงผล UI แยกตามบทบาท (ผู้เล่น vs คนดู)
   if (role === "spectator") {
-    dom.selfPipWrapper.classList.add("hidden");
-    dom.btnSwitchCam.classList.add("hidden");
+    dom.arCameraStage.classList.add("hidden");
+    dom.spectatorVideoGrid.classList.remove("hidden");
     dom.crosshairContainer.classList.add("hidden");
     dom.skillBar.classList.add("hidden");
     dom.fireBtn.classList.add("hidden");
     dom.playerChatOverlay.classList.add("hidden");
+    dom.targetSelectorBar.classList.add("hidden");
+    dom.waitingOpponentPill.classList.add("hidden");
     dom.spectatorChatBar.classList.remove("hidden");
+    dom.btnRematch.classList.add("hidden");
   } else {
-    dom.selfPipWrapper.classList.remove("hidden");
-    dom.btnSwitchCam.classList.remove("hidden");
+    dom.arCameraStage.classList.remove("hidden");
+    dom.spectatorVideoGrid.classList.add("hidden");
     dom.crosshairContainer.classList.remove("hidden");
     dom.skillBar.classList.remove("hidden");
     dom.fireBtn.classList.remove("hidden");
     dom.playerChatOverlay.classList.remove("hidden");
     dom.spectatorChatBar.classList.add("hidden");
+    dom.btnRematch.classList.remove("hidden");
   }
 
-  // เริ่มต้น PeerJS สำหรับรับส่งวิดีโอ WebRTC
-  initPeerConnection();
+  // เตรียม PeerJS เฉพาะสำหรับส่งภาพกล้องหลังไปให้คนดู (Spectator)
+  initPeerForSpectators();
 
-  // บันทึกตัวตนลง Firebase Realtime Database (ตั้ง onDisconnect ให้ลบออกอัตโนมัติเมื่อหลุด)
   const myNodeRef = db.ref(`rooms/${roomCode}/${role === "player" ? "players" : "spectators"}/${state.playerId}`);
   myNodeRef.onDisconnect().remove();
 
@@ -500,6 +523,8 @@ async function enterGameArena({ roomCode, roomMode, role, team, nickname, starti
       team,
       hp: startingHp,
       maxHp: startingHp,
+      score: 0,
+      headshots: 0,
       stealthUntil: 0,
       poisonedAt: 0,
       stunnedAt: 0,
@@ -513,12 +538,10 @@ async function enterGameArena({ roomCode, roomMode, role, team, nickname, starti
     });
   }
 
-  // เริ่มฟังข้อมูลห้อง, แชตคนดู และ Admin Live Events
   listenRoomState(roomCode);
   listenSpectatorChat(roomCode);
   listenAdminLiveEvents();
 
-  // เริ่ม MediaPipe AI และตัวนับ Cooldown เฉพาะผู้เล่นเท่านั้น (คนดูไม่รัน AI)
   if (role === "player") {
     initFaceDetection();
     startCooldownLoop();
@@ -526,177 +549,137 @@ async function enterGameArena({ roomCode, roomMode, role, team, nickname, starti
 }
 
 // ============================================================================
-// 10. ระบบกล้องมือถือ (รองรับ iOS Safari / Android Chrome + สลับกล้องหน้า-หลัง)
+// 10. เปิดกล้องหลังเต็มจอ (บังคับ environment ก่อน แล้ว fallback ถ้าเป็นคอมพิวเตอร์)
 // ============================================================================
-async function startLocalCamera(facingMode) {
+async function startRearCamera() {
   if (state.localStream) {
     state.localStream.getTracks().forEach((t) => t.stop());
   }
 
-  const constraints = {
-    video: {
-      facingMode: { ideal: facingMode },
-      width: { ideal: 640 },
-      height: { ideal: 480 },
-      frameRate: { ideal: 24, max: 30 }
-    },
-    audio: false // ปิดไมค์เพื่อลดปัญหา Echo และให้ iOS Autoplay ผ่านง่ายขึ้น
-  };
-
-  const stream = await navigator.mediaDevices.getUserMedia(constraints);
-  state.localStream = stream;
-  dom.selfVideo.srcObject = stream;
-  dom.selfVideo.muted = true;
-
-  // สลับการกลับซ้ายขวาสำหรับกล้องหน้า/กล้องหลัง
-  if (facingMode === "environment") {
-    dom.selfPipWrapper.classList.add("back-cam");
-  } else {
-    dom.selfPipWrapper.classList.remove("back-cam");
+  let stream = null;
+  try {
+    // บังคับใช้กล้องหลัง (environment) สำหรับมือถือ iOS / Android ในแนวนอน
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { exact: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 }
+      },
+      audio: false
+    });
+  } catch (_) {
+    // fallback กรณีทดสอบบนโน้ตบุ๊กหรืออุปกรณ์ที่มีกล้องเดียว
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      },
+      audio: false
+    });
   }
 
+  state.localStream = stream;
+  dom.arVideo.srcObject = stream;
+  dom.arVideo.muted = true;
   try {
-    await dom.selfVideo.play();
+    await dom.arVideo.play();
   } catch (_) {}
 
   return stream;
 }
 
-async function switchCamera() {
-  if (state.role !== "player") return;
-  const nextMode = state.facingMode === "user" ? "environment" : "user";
-
-  try {
-    const newStream = await startLocalCamera(nextMode);
-    state.facingMode = nextMode;
-    const newVideoTrack = newStream.getVideoTracks()[0];
-
-    // เปลี่ยน Video Track ในทุกการเชื่อมต่อ PeerJS ที่เปิดอยู่ทันทีโดยไม่ต้องวางสาย
-    Object.values(state.activeCalls).forEach((call) => {
-      if (call.peerConnection) {
-        const sender = call.peerConnection
-          .getSenders()
-          .find((s) => s.track && s.track.kind === "video");
-        if (sender && newVideoTrack) {
-          sender.replaceTrack(newVideoTrack).catch(() => {});
-        }
-      }
-    });
-  } catch (err) {
-    showEventBanner("ไม่สามารถสลับกล้องได้บนอุปกรณ์นี้", 2000);
-  }
-}
-
 // ============================================================================
-// 11. ระบบ WebRTC PeerJS (เชื่อมต่อวิดีโอระหว่างผู้เล่น และส่งภาพให้คนดู)
+// 11. PeerJS WebRTC สำหรับส่งภาพมุมมองกล้องหลังให้โหมดคนดู (Spectator)
 // ============================================================================
-function initPeerConnection() {
+function initPeerForSpectators() {
   state.peer = new Peer(state.playerId, PEER_CONFIG);
 
   state.peer.on("open", () => {
-    syncPeerConnections();
+    syncSpectatorStreams();
   });
 
-  // เมื่อมีคนโทรเข้ามาหาเรา
   state.peer.on("call", (call) => {
-    const remoteId = call.peer;
-
-    // ผู้เล่นตอบกลับด้วยกล้องตัวเอง / คนดูตอบกลับแบบรับภาพอย่างเดียว (ไม่ต้องเปิดกล้อง)
-    if (state.role === "player" && state.localStream) {
-      call.answer(state.localStream);
-    } else {
+    // คนดูรับวิดีโออย่างเดียว ไม่ต้องเปิดกล้อง
+    if (state.role === "spectator") {
       call.answer();
+      state.activeCalls[call.peer] = call;
+      call.on("stream", (remoteStream) => {
+        state.remoteStreams[call.peer] = remoteStream;
+        attachStreamToSpectatorSlot(call.peer, remoteStream);
+      });
     }
-
-    registerCallHandlers(remoteId, call);
   });
 
   state.peer.on("error", (err) => {
-    console.warn("PeerJS Warning:", err.type, err.message);
+    console.warn("PeerJS Warning:", err.type);
   });
 }
 
-function registerCallHandlers(remoteId, call) {
-  state.activeCalls[remoteId] = call;
-
-  call.on("stream", (remoteStream) => {
-    state.remoteStreams[remoteId] = remoteStream;
-    attachStreamToVideoSlot(remoteId, remoteStream);
-  });
-
-  call.on("close", () => {
-    delete state.activeCalls[remoteId];
-    delete state.remoteStreams[remoteId];
-  });
-
-  call.on("error", () => {
-    delete state.activeCalls[remoteId];
-  });
-}
-
-// ซิงก์การโทรหาผู้เล่นอื่นและคนดูในห้องตามข้อมูลล่าสุดจาก Firebase
-function syncPeerConnections() {
-  if (!state.peer || !state.peer.open || !state.roomData) return;
-
-  // เฉพาะผู้เล่นเท่านั้นที่เป็นฝ่ายโทรออกด้วย localStream
-  if (state.role !== "player" || !state.localStream) return;
-
-  const players = state.roomData.players || {};
+function syncSpectatorStreams() {
+  if (state.role !== "player" || !state.peer || !state.peer.open || !state.localStream || !state.roomData) {
+    return;
+  }
   const spectators = state.roomData.spectators || {};
-
-  // 1) โทรหาผู้เล่นคนอื่น (ใช้เงื่อนไข id น้อยกว่าเป็นฝ่ายโทร เพื่อไม่ให้โทรชนกัน)
-  Object.keys(players).forEach((otherId) => {
-    if (otherId === state.playerId) return;
-    if (state.activeCalls[otherId]) return;
-
-    if (state.playerId < otherId) {
-      const call = state.peer.call(otherId, state.localStream);
-      if (call) registerCallHandlers(otherId, call);
-    }
-  });
-
-  // 2) โทรส่งวิดีโอไปหาคนดู (Spectators) ทุกคนในห้อง (คนดูจะได้ดูภาพโดยไม่ต้องเปิดกล้อง)
   Object.keys(spectators).forEach((specId) => {
     if (state.activeCalls[specId]) return;
     const call = state.peer.call(specId, state.localStream);
-    if (call) registerCallHandlers(specId, call);
+    if (call) state.activeCalls[specId] = call;
   });
 }
 
 // ============================================================================
-// 12. ฟังสถานะห้องแบบเรียลไทม์ (HP, ทีม, สกิล, วิดีโอสล็อต, จบเกม)
+// 12. ฟังสถานะห้องแบบเรียลไทม์ (HP, Score, ศัตรูเข้าห้อง, Rematch, จบเกม)
 // ============================================================================
 function listenRoomState(roomCode) {
   state.roomRef = db.ref(`rooms/${roomCode}`);
   state.roomRef.on("value", (snap) => {
     const room = snap.val();
-
-    // ถ้าห้องถูกลบโดย Admin ให้ดีดกลับหน้า Lobby
     if (!room) {
       alert("ห้องนี้ถูกปิดโดยผู้ดูแลระบบ (Admin)");
       leaveRoom(true);
       return;
     }
 
-    state.roomData = room;
-    syncPeerConnections();
-    renderHpBars(room.players || {});
-    renderVideoSlots(room);
-
-    // ตรวจสอบสถานะส่วนตัวของผู้เล่น (โดนยิง, ติดพิษ, สตั๊น, หายตัว)
-    if (state.role === "player" && room.players && room.players[state.playerId]) {
-      handleMyPlayerUpdates(room.players[state.playerId]);
+    // ตรวจจับการกด Rematch (เริ่มรอบใหม่ในห้องเดิม)
+    if (room.roundId && room.roundId !== state.lastRoundId) {
+      state.lastRoundId = room.roundId;
+      state.matchEnded = false;
+      dom.gameoverModal.classList.add("hidden");
+      showEventBanner(`🔥 รอบที่ ${room.roundId} เริ่มแล้ว! ยิงได้เลย!`, 2500);
     }
 
-    // ตรวจสอบเงื่อนไขจบเกม (มีผู้เล่นอย่างน้อยฝั่งละ 1 คน และฝั่งใดฝั่งหนึ่ง HP เป็น 0 หมด)
+    state.roomData = room;
+    syncSpectatorStreams();
+    renderHpAndScores(room.players || {});
+
+    if (state.role === "spectator") {
+      renderSpectatorGrid(room);
+    } else {
+      updateEnemyTargetingUI(room.players || {});
+      if (room.players && room.players[state.playerId]) {
+        handleMyPlayerUpdates(room.players[state.playerId]);
+      }
+    }
+
     checkMatchWinner(room.players || {});
   });
 }
 
-function renderHpBars(playersMap) {
+function renderHpAndScores(playersMap) {
   const players = Object.values(playersMap);
   const bluePlayers = players.filter((p) => p.team === "blue");
   const redPlayers = players.filter((p) => p.team === "red");
+
+  const blueTotalScore = bluePlayers.reduce((sum, p) => sum + (p.score || 0), 0);
+  const redTotalScore = redPlayers.reduce((sum, p) => sum + (p.score || 0), 0);
+  dom.blueScoreLabel.textContent = `${blueTotalScore} pts`;
+  dom.redScoreLabel.textContent = `${redTotalScore} pts`;
+
+  if (state.role === "player" && playersMap[state.playerId]) {
+    dom.myScoreVal.textContent = playersMap[state.playerId].score || 0;
+  }
 
   const renderTeamList = (list, colorClass) => {
     if (list.length === 0) {
@@ -728,124 +711,111 @@ function renderHpBars(playersMap) {
   dom.redPlayersHp.innerHTML = renderTeamList(redPlayers, "red");
 }
 
-// สร้างและอัปเดตช่องแสดงวิดีโอตามโหมด (1v1, 2v2, หรือ Spectator)
-function renderVideoSlots(room) {
-  const players = Object.values(room.players || {});
-  let targetPlayers = [];
+// จัดการสถานะศัตรูฝั่งตรงข้าม (แจ้งเตือนเมื่อคู่ต่อสู้เข้าห้อง + ปุ่มสลับเป้าใน 2v2)
+function updateEnemyTargetingUI(playersMap) {
+  const enemies = Object.values(playersMap).filter((p) => p.team !== state.team);
+  const aliveEnemies = enemies.filter((p) => (p.hp || 0) > 0);
 
-  if (state.role === "spectator") {
-    // โหมดคนดู: แสดงผู้เล่นทุกคนในห้อง
-    targetPlayers = players;
-    dom.videoGrid.className = room.mode === "2v2" ? "grid-2x2" : "grid-2-cols";
-  } else {
-    // โหมดผู้เล่น: แสดงเฉพาะศัตรูฝั่งตรงข้าม (ไม่แสดงเพื่อนร่วมทีมเพื่อไม่ให้ยิงโดนกัน)
-    targetPlayers = players.filter((p) => p.team !== state.team);
-    dom.videoGrid.className = room.mode === "2v2" ? "grid-2-cols" : "";
+  if (enemies.length === 0) {
+    dom.waitingOpponentPill.classList.remove("hidden");
+    dom.targetSelectorBar.classList.add("hidden");
+    state.selectedEnemyId = null;
+    state.opponentReadyNotified = false;
+    return;
   }
 
-  const expectedSlots = state.role === "spectator"
-    ? (room.mode === "2v2" ? 4 : 2)
-    : (room.mode === "2v2" ? 2 : 1);
+  // ทันทีที่คู่ต่อสู้เข้าห้อง ซ่อนป้ายรอและแจ้งให้ยิงได้เลย!
+  dom.waitingOpponentPill.classList.add("hidden");
+  if (!state.opponentReadyNotified) {
+    state.opponentReadyNotified = true;
+    showEventBanner("⚔️ คู่ต่อสู้เข้าห้องแล้ว! ส่องกล้องหลังแล้วยิงได้เลย!", 3000);
+  }
 
-  // สร้าง/อัปเดต DOM ของแต่ละช่องโดยไม่ทำลาย <video> เดิมที่กำลังเล่นอยู่
-  const activeIds = new Set(targetPlayers.map((p) => p.id));
+  // ล็อกเป้าศัตรูที่ยังมีชีวิตอยู่ให้อัตโนมัติ
+  if (!state.selectedEnemyId || !aliveEnemies.some((e) => e.id === state.selectedEnemyId)) {
+    state.selectedEnemyId = aliveEnemies.length > 0 ? aliveEnemies[0].id : enemies[0].id;
+  }
 
-  // ลบช่องผู้เล่นที่ออกจากห้องไปแล้ว
-  Array.from(dom.videoGrid.children).forEach((el) => {
-    const pid = el.dataset.playerId;
-    if (pid && !activeIds.has(pid)) {
-      el.remove();
-      delete state.hitboxes[pid];
-    }
-  });
-
-  // ลบกล่อง waiting เดิมออกก่อนแล้วค่อยเติมตามจำนวนที่ขาด
-  dom.videoGrid.querySelectorAll(".waiting-placeholder").forEach((el) => el.remove());
-
-  targetPlayers.forEach((p) => {
-    let slot = dom.videoGrid.querySelector(`.video-slot[data-player-id="${p.id}"]`);
-    if (!slot) {
-      slot = document.createElement("div");
-      slot.className = `video-slot team-${p.team}`;
-      slot.dataset.playerId = p.id;
-      slot.innerHTML = `
-        <video autoplay playsinline webkit-playsinline muted></video>
-        <canvas class="hitbox-canvas"></canvas>
-        <div class="slot-label">${p.team === "blue" ? "🔵" : "🔴"} ${escapeHtml(p.name)}</div>
-      `;
-      dom.videoGrid.appendChild(slot);
-
-      // ถ้ามี Stream รออยู่แล้วให้ผูกเข้ากับ <video> ทันที
-      if (state.remoteStreams[p.id]) {
-        attachStreamToVideoSlot(p.id, state.remoteStreams[p.id]);
-      }
-    }
-
-    // อัปเดตสถานะหายตัว (Stealth) ของศัตรู: จางลง opacity: 0.12 และซ่อนกรอบ Hitbox
-    const isStealthed = (p.stealthUntil || 0) > Date.now();
-    if (isStealthed && state.role === "player") {
-      slot.classList.add("stealthed");
-    } else {
-      slot.classList.remove("stealthed");
-    }
-
-    // อัปเดตป้ายชื่อและสถานะ HP
-    const label = slot.querySelector(".slot-label");
-    if (label) {
-      const hpText = p.hp <= 0 ? "น็อก 💀" : `${Math.round(p.hp)} HP`;
-      label.textContent = `${p.team === "blue" ? "🔵" : "🔴"} ${p.name} • ${hpText}`;
-    }
-  });
-
-  // เติมช่องรอคู่ต่อสู้หากคนยังไม่ครบ
-  const missing = Math.max(0, expectedSlots - targetPlayers.length);
-  for (let i = 0; i < missing; i++) {
-    const waitSlot = document.createElement("div");
-    waitSlot.className = "video-slot waiting-placeholder";
-    waitSlot.innerHTML = `
-      <div class="slot-waiting">
-        <div style="font-size:2rem; margin-bottom:8px;">📡</div>
-        <div>รอผู้เล่นเข้าห้อง...<br>รหัสห้อง: <strong style="color:#60a5fa; font-size:1.1rem;">${room.code}</strong></div>
-      </div>
-    `;
-    dom.videoGrid.appendChild(waitSlot);
+  // ถ้าโหมด 2v2 มีศัตรูมากกว่า 1 คน แสดงแถบสลับเป้าเล็กๆ ด้านบน
+  if (aliveEnemies.length > 1) {
+    dom.targetSelectorBar.classList.remove("hidden");
+    dom.targetSelectorBar.innerHTML = aliveEnemies
+      .map(
+        (e) => `
+          <button class="target-chip ${e.id === state.selectedEnemyId ? "active" : ""}" data-eid="${e.id}">
+            🎯 ${escapeHtml(e.name)} (${Math.round(e.hp)})
+          </button>
+        `
+      )
+      .join("");
+    dom.targetSelectorBar.querySelectorAll(".target-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedEnemyId = btn.dataset.eid;
+        updateEnemyTargetingUI(state.roomData?.players || {});
+      });
+    });
+  } else {
+    dom.targetSelectorBar.classList.add("hidden");
   }
 }
 
-function attachStreamToVideoSlot(remoteId, stream) {
-  const slot = dom.videoGrid.querySelector(`.video-slot[data-player-id="${remoteId}"]`);
+// แสดงวิดีโอในโหมดคนดู (Spectator)
+function renderSpectatorGrid(room) {
+  const players = Object.values(room.players || {});
+  dom.spectatorVideoGrid.className = room.mode === "2v2" ? "grid-2x2" : "";
+
+  const activeIds = new Set(players.map((p) => p.id));
+  Array.from(dom.spectatorVideoGrid.children).forEach((el) => {
+    if (!activeIds.has(el.dataset.playerId)) el.remove();
+  });
+
+  players.forEach((p) => {
+    let slot = dom.spectatorVideoGrid.querySelector(`.spec-slot[data-player-id="${p.id}"]`);
+    if (!slot) {
+      slot = document.createElement("div");
+      slot.className = "spec-slot";
+      slot.dataset.playerId = p.id;
+      slot.innerHTML = `
+        <video autoplay playsinline webkit-playsinline muted></video>
+        <div class="spec-label">${p.team === "blue" ? "🔵" : "🔴"} ${escapeHtml(p.name)}</div>
+      `;
+      dom.spectatorVideoGrid.appendChild(slot);
+      if (state.remoteStreams[p.id]) {
+        attachStreamToSpectatorSlot(p.id, state.remoteStreams[p.id]);
+      }
+    }
+    const label = slot.querySelector(".spec-label");
+    if (label) {
+      label.textContent = `${p.team === "blue" ? "🔵" : "🔴"} ${p.name} • ${Math.round(p.hp || 0)} HP • ⭐${p.score || 0}`;
+    }
+  });
+}
+
+function attachStreamToSpectatorSlot(playerId, stream) {
+  const slot = dom.spectatorVideoGrid.querySelector(`.spec-slot[data-player-id="${playerId}"]`);
   if (!slot) return;
   const video = slot.querySelector("video");
-  if (!video) return;
-
-  if (video.srcObject !== stream) {
+  if (video && video.srcObject !== stream) {
     video.srcObject = stream;
     video.play().catch(() => {});
   }
 }
 
 // ============================================================================
-// 13. จัดการสถานะผู้เล่นตัวเอง (โดนยิง, พิษ, สตั๊น, หายตัว)
+// 13. จัดการสถานะตัวเอง (โดนยิง, พิษ, สตั๊น)
 // ============================================================================
 function handleMyPlayerUpdates(me) {
-  // เอฟเฟกต์จอแดงเมื่อเลือดลดลง
   if (state.lastKnownHp !== null && me.hp < state.lastKnownHp) {
     dom.damageFlash.classList.add("show");
     setTimeout(() => dom.damageFlash.classList.remove("show"), 180);
   }
   state.lastKnownHp = me.hp;
 
-  // แสดงสถานะหายตัวบนกรอบ PiP กล้องตัวเอง
-  const amStealthed = (me.stealthUntil || 0) > Date.now();
-  dom.selfPipWrapper.classList.toggle("stealthed", amStealthed);
-
-  // ตรวจจับสกิลติดพิษ (Poison): ขอบเขียว + เลือดลดวินาทีละ 4 หน่วย นาน 5 วินาที
   if (me.poisonedAt && me.poisonedAt > state.lastProcessedPoisonTs) {
     state.lastProcessedPoisonTs = me.poisonedAt;
     applyPoisonToSelf();
   }
 
-  // ตรวจจับสกิลสตั๊น (Stun): จอขาวโพลน + บล็อกปุ่มทั้งหมด 2.5 วินาที
   if (me.stunnedAt && me.stunnedAt > state.lastProcessedStunTs) {
     state.lastProcessedStunTs = me.stunnedAt;
     applyStunToSelf();
@@ -867,7 +837,6 @@ function applyPoisonToSelf() {
       return;
     }
 
-    // ลดเลือดตัวเองลง 4 หน่วยผ่าน Transaction
     const myHpRef = db.ref(`rooms/${state.roomCode}/players/${state.playerId}/hp`);
     myHpRef.transaction((currentHp) => {
       if (currentHp === null || currentHp <= 0) return currentHp;
@@ -897,7 +866,7 @@ function applyStunToSelf() {
 }
 
 // ============================================================================
-// 14. MediaPipe Face Detection (ตรวจจับหัวและลำตัวศัตรู สลับสแกนใน 2v2)
+// 14. MediaPipe Face Detection บนกล้องหลังของเราเอง (จับหัว + ลำตัวศัตรูตรงหน้า)
 // ============================================================================
 function initFaceDetection() {
   if (typeof FaceDetection === "undefined") {
@@ -911,7 +880,7 @@ function initFaceDetection() {
 
   state.faceDetection.setOptions({
     model: "short",
-    minDetectionConfidence: 0.5
+    minDetectionConfidence: 0.45
   });
 
   state.faceDetection.onResults(onFaceDetectionResults);
@@ -922,33 +891,13 @@ function initFaceDetection() {
 async function aiDetectionLoop() {
   if (!state.aiRunning) return;
 
-  if (!state.aiBusy && state.faceDetection) {
-    const enemySlots = Array.from(dom.videoGrid.querySelectorAll(".video-slot[data-player-id]"));
-    if (enemySlots.length > 0) {
-      // สลับสแกนทีละช่อง (รองรับศัตรู 2 ช่องในโหมด 2v2 โดยไม่ชนกัน)
-      state.aiScanIndex = state.aiScanIndex % enemySlots.length;
-      const slot = enemySlots[state.aiScanIndex];
-      state.aiScanIndex++;
-
-      const enemyId = slot.dataset.playerId;
-      const video = slot.querySelector("video");
-      const isStealthed = slot.classList.contains("stealthed");
-
-      if (isStealthed) {
-        // ถ้าศัตรูหายตัว ให้ล้างกรอบ Hitbox ทันที
-        delete state.hitboxes[enemyId];
-        clearSlotCanvas(slot);
-      } else if (video && video.readyState >= 2 && video.videoWidth > 0) {
-        state.aiBusy = true;
-        state.aiCurrentTargetId = enemyId;
-        try {
-          await state.faceDetection.send({ image: video });
-        } catch (_) {
-          // ข้ามเฟรมที่มีข้อผิดพลาด
-        } finally {
-          state.aiBusy = false;
-        }
-      }
+  if (!state.aiBusy && state.faceDetection && dom.arVideo.readyState >= 2 && dom.arVideo.videoWidth > 0) {
+    state.aiBusy = true;
+    try {
+      await state.faceDetection.send({ image: dom.arVideo });
+    } catch (_) {
+    } finally {
+      state.aiBusy = false;
     }
   }
 
@@ -956,18 +905,9 @@ async function aiDetectionLoop() {
 }
 
 function onFaceDetectionResults(results) {
-  const enemyId = state.aiCurrentTargetId;
-  if (!enemyId) return;
+  const canvas = dom.arHitboxCanvas;
+  const rect = dom.arCameraStage.getBoundingClientRect();
 
-  const slot = dom.videoGrid.querySelector(`.video-slot[data-player-id="${enemyId}"]`);
-  if (!slot) return;
-
-  const video = slot.querySelector("video");
-  const canvas = slot.querySelector("canvas.hitbox-canvas");
-  if (!video || !canvas) return;
-
-  // ปรับขนาด Canvas ให้ตรงกับขนาดหน้าจอแสดงผลจริงของช่องวิดีโอ
-  const rect = slot.getBoundingClientRect();
   if (canvas.width !== Math.round(rect.width) || canvas.height !== Math.round(rect.height)) {
     canvas.width = Math.round(rect.width);
     canvas.height = Math.round(rect.height);
@@ -976,73 +916,66 @@ function onFaceDetectionResults(results) {
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // ถ้าศัตรูหายตัว ไม่วาดกรอบและไม่บันทึก Hitbox
-  if (slot.classList.contains("stealthed")) {
-    delete state.hitboxes[enemyId];
+  // เช็กว่าศัตรูเป้าหมายกำลังใช้สกิลหายตัว (Stealth) อยู่หรือไม่
+  const enemy = getActiveTargetEnemy();
+  const isEnemyStealthed = enemy && (enemy.stealthUntil || 0) > Date.now();
+  if (isEnemyStealthed) {
+    state.detectedTargets = [];
+    // แจ้งเตือนเล็กๆ บน Canvas ว่าศัตรูหายตัว
+    ctx.fillStyle = "rgba(168, 85, 247, 0.85)";
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("👻 ศัตรูกำลังหายตัว (ซ่อน Hitbox)", canvas.width / 2, canvas.height - 96);
     return;
   }
 
   const detections = results.detections || [];
   if (detections.length === 0) {
-    // ล้าง Hitbox หากตรวจไม่เจอหน้าเกิน 400ms
-    if (state.hitboxes[enemyId] && Date.now() - state.hitboxes[enemyId].updatedAt > 400) {
-      delete state.hitboxes[enemyId];
-    }
+    state.detectedTargets = [];
     return;
   }
 
-  // ใช้ใบหน้าที่ใหญ่/ชัดที่สุด
-  const box = detections[0].boundingBox;
-  const mappedHead = mapNormalizedBoxToCoveredRect(box, video, rect);
+  const targets = [];
 
-  // คำนวณกรอบ "ลำตัว (Body)" ต่อจากใต้คางลงมา
-  const bodyW = mappedHead.w * 1.9;
-  const bodyH = mappedHead.h * 2.4;
-  const bodyX = mappedHead.x + mappedHead.w / 2 - bodyW / 2;
-  const bodyY = mappedHead.y + mappedHead.h * 1.05;
+  detections.forEach((det) => {
+    const mappedHead = mapNormalizedBoxToCoveredRect(det.boundingBox, dom.arVideo, rect);
 
-  const headScreen = {
-    x: rect.left + mappedHead.x,
-    y: rect.top + mappedHead.y,
-    w: mappedHead.w,
-    h: mappedHead.h
-  };
+    // คำนวณกรอบลำตัว (Body) ใต้ศีรษะ
+    const bodyW = mappedHead.w * 2.0;
+    const bodyH = mappedHead.h * 2.5;
+    const bodyX = mappedHead.x + mappedHead.w / 2 - bodyW / 2;
+    const bodyY = mappedHead.y + mappedHead.h * 1.05;
 
-  const bodyScreen = {
-    x: rect.left + bodyX,
-    y: rect.top + bodyY,
-    w: bodyW,
-    h: bodyH
-  };
+    targets.push({
+      head: { x: mappedHead.x, y: mappedHead.y, w: mappedHead.w, h: mappedHead.h },
+      body: { x: bodyX, y: bodyY, w: bodyW, h: bodyH }
+    });
 
-  state.hitboxes[enemyId] = {
-    head: headScreen,
-    body: bodyScreen,
-    updatedAt: Date.now()
-  };
+    // วาดกรอบลำตัว (สีฟ้า)
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.9)";
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(bodyX, bodyY, bodyW, bodyH);
 
-  // วาดกรอบลำตัว (สีฟ้า/เหลือง)
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(bodyX, bodyY, bodyW, bodyH);
+    // วาดกรอบหัว Headshot (สีแดง)
+    ctx.strokeStyle = "rgba(239, 68, 68, 0.95)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(mappedHead.x, mappedHead.y, mappedHead.w, mappedHead.h);
 
-  // วาดกรอบหัว Headshot (สีแดง)
-  ctx.strokeStyle = "rgba(239, 68, 68, 0.95)";
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(mappedHead.x, mappedHead.y, mappedHead.w, mappedHead.h);
+    // ป้าย HEAD
+    ctx.fillStyle = "rgba(239, 68, 68, 0.9)";
+    ctx.fillRect(mappedHead.x, Math.max(0, mappedHead.y - 18), 46, 18);
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 11px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("HEAD", mappedHead.x + 6, Math.max(13, mappedHead.y - 5));
+  });
 
-  // ป้ายกำกับ HEAD
-  ctx.fillStyle = "rgba(239, 68, 68, 0.85)";
-  ctx.fillRect(mappedHead.x, Math.max(0, mappedHead.y - 16), 44, 16);
-  ctx.fillStyle = "#fff";
-  ctx.font = "bold 10px sans-serif";
-  ctx.fillText("HEAD", mappedHead.x + 6, Math.max(12, mappedHead.y - 4));
+  state.detectedTargets = targets;
 }
 
-// แปลงพิกัด MediaPipe (0..1) ให้แม่นยำกับวิดีโอที่ใช้ CSS object-fit: cover
 function mapNormalizedBoxToCoveredRect(box, video, containerRect) {
-  const vw = video.videoWidth || 640;
-  const vh = video.videoHeight || 480;
+  const vw = video.videoWidth || 1280;
+  const vh = video.videoHeight || 720;
   const cw = containerRect.width;
   const ch = containerRect.height;
 
@@ -1070,16 +1003,16 @@ function mapNormalizedBoxToCoveredRect(box, video, containerRect) {
   return { x, y, w, h };
 }
 
-function clearSlotCanvas(slot) {
-  const canvas = slot.querySelector("canvas.hitbox-canvas");
-  if (canvas) {
-    const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+function getActiveTargetEnemy() {
+  const players = state.roomData?.players || {};
+  if (state.selectedEnemyId && players[state.selectedEnemyId] && players[state.selectedEnemyId].hp > 0) {
+    return players[state.selectedEnemyId];
   }
+  return Object.values(players).find((p) => p.team !== state.team && (p.hp || 0) > 0) || null;
 }
 
 // ============================================================================
-// 15. กลไกการยิง (แตะยิงปกติ 15 / ชาร์จเกิน 1.2 วิ ยิงแรง 45) และการตรวจ Hitbox
+// 15. กลไกการยิง (FIRE) + ชาร์จพลัง + คำนวณดาเมจและเก็บคะแนน Score
 // ============================================================================
 function setupFireButtonEvents() {
   const startCharge = (e) => {
@@ -1114,18 +1047,10 @@ function setupFireButtonEvents() {
 
 function updateChargeRing() {
   if (!state.isCharging) return;
-
   const elapsed = performance.now() - state.chargeStartTime;
   const progress = Math.min(1, elapsed / CHARGE_THRESHOLD_MS);
-  const offset = CHARGE_RING_CIRCUMFERENCE * (1 - progress);
-
-  dom.chargeRingProgress.style.strokeDashoffset = offset;
-  if (progress >= 1) {
-    dom.chargeRingProgress.classList.add("charged");
-  } else {
-    dom.chargeRingProgress.classList.remove("charged");
-  }
-
+  dom.chargeRingProgress.style.strokeDashoffset = CHARGE_RING_CIRCUMFERENCE * (1 - progress);
+  dom.chargeRingProgress.classList.toggle("charged", progress >= 1);
   state.chargeRafId = requestAnimationFrame(updateChargeRing);
 }
 
@@ -1140,24 +1065,26 @@ function cancelCharge() {
 function executeShot(isChargedShot) {
   if (state.isStunned || state.matchEnded) return;
 
-  // ถ้ากำลังหายตัว (Stealth) อยู่ เมื่อกดยิงจะหลุดจากการหายตัวทันที
+  // ถ้ากำลังหายตัว (Stealth) อยู่ เมื่อกดยิงจะหลุดทันที
   const me = state.roomData?.players?.[state.playerId];
   if (me && (me.stealthUntil || 0) > Date.now()) {
     db.ref(`rooms/${state.roomCode}/players/${state.playerId}/stealthUntil`).set(0);
   }
 
   // พิกัดเป้าเล็งตรงกลางจอ
-  const cx = window.innerWidth / 2;
-  const cy = window.innerHeight / 2;
+  const rect = dom.arCameraStage.getBoundingClientRect();
+  const cx = rect.width / 2;
+  const cy = rect.height / 2;
 
-  // 1) ตรวจว่ายิงโดนกล่องพยาบาลจาก Admin Live Event หรือไม่
+  // 1) ตรวจกล่องพยาบาลจาก Admin Event
   if (state.medkitActive && !dom.medkitTarget.classList.contains("hidden")) {
     const mRect = dom.medkitTarget.getBoundingClientRect();
-    if (cx >= mRect.left && cx <= mRect.right && cy >= mRect.top && cy <= mRect.bottom) {
+    const screenCx = window.innerWidth / 2;
+    const screenCy = window.innerHeight / 2;
+    if (screenCx >= mRect.left && screenCx <= mRect.right && screenCy >= mRect.top && screenCy <= mRect.bottom) {
       state.medkitActive = false;
       dom.medkitTarget.classList.add("hidden");
-      const myRef = db.ref(`rooms/${state.roomCode}/players/${state.playerId}`);
-      myRef.transaction((player) => {
+      db.ref(`rooms/${state.roomCode}/players/${state.playerId}`).transaction((player) => {
         if (!player || player.hp <= 0) return player;
         player.hp = Math.min(player.maxHp || 100, player.hp + 35);
         return player;
@@ -1167,73 +1094,80 @@ function executeShot(isChargedShot) {
     }
   }
 
-  // 2) ตรวจว่ายิงโดน Hitbox หัวหรือลำตัวของศัตรูคนใดหรือไม่ (เช็กเฉพาะศัตรูที่ยังไม่น็อก)
-  const baseDamage = isChargedShot ? CHARGED_DAMAGE : NORMAL_DAMAGE;
-  const players = state.roomData?.players || {};
-  let hitEnemyId = null;
-  let hitZone = null; // 'head' หรือ 'body'
+  // 2) ตรวจว่ามีศัตรูอยู่ในห้องพร้อมให้ยิงหรือยัง
+  const targetEnemy = getActiveTargetEnemy();
+  if (!targetEnemy) {
+    showHitFeedback("รอคู่ต่อสู้เข้าห้อง...", "#94a3b8");
+    return;
+  }
 
-  for (const [enemyId, hb] of Object.entries(state.hitboxes)) {
-    const enemy = players[enemyId];
-    if (!enemy || enemy.team === state.team || enemy.hp <= 0) continue;
-    if ((enemy.stealthUntil || 0) > Date.now()) continue;
-
-    if (isPointInRect(cx, cy, hb.head)) {
-      hitEnemyId = enemyId;
+  // 3) ตรวจว่าเป้าเล็งกลางจอตรงกับกรอบ HEAD หรือ BODY ที่กล้องหลังจับได้หรือไม่
+  let hitZone = null;
+  for (const t of state.detectedTargets) {
+    if (isPointInRect(cx, cy, t.head)) {
       hitZone = "head";
       break;
     }
-    if (isPointInRect(cx, cy, hb.body)) {
-      hitEnemyId = enemyId;
+    if (isPointInRect(cx, cy, t.body)) {
       hitZone = "body";
       break;
     }
   }
 
-  // ดึงสกิลบัฟกระสุนที่เปิดค้างไว้ (ใช้แล้วเคลียร์ออก)
   const appliedSkill = state.armedSkill;
   if (appliedSkill) {
     state.armedSkill = null;
     updateSkillArmedUI();
   }
 
-  if (!hitEnemyId) {
+  if (!hitZone) {
     showHitFeedback(isChargedShot ? "⚡ พลาดเป้า!" : "พลาด!", "#94a3b8");
     return;
   }
 
-  // คำนวณดาเมจจริง
+  // คำนวณดาเมจและคะแนน Score ที่ได้รับ
+  const baseDamage = isChargedShot ? CHARGED_DAMAGE : NORMAL_DAMAGE;
   let finalDamage = baseDamage;
+  let gainedScore = 0;
   let feedbackText = "";
   let feedbackColor = "#38bdf8";
 
   if (hitZone === "head") {
     state.myHeadshotsInMatch++;
+    gainedScore = SCORE_POINTS.headshot;
     if (state.settings.oneShotHeadshot) {
-      finalDamage = 9999; // One-Shot Headshot น็อกทันที
-      feedbackText = "💀 HEADSHOT! ONE-SHOT!";
+      finalDamage = 9999;
+      feedbackText = `💀 HEADSHOT! +${gainedScore} pts`;
       feedbackColor = "#ef4444";
     } else {
       finalDamage = Math.round(baseDamage * HEADSHOT_MULTIPLIER);
-      feedbackText = `🎯 HEADSHOT! -${finalDamage}`;
+      feedbackText = `🎯 HEADSHOT -${finalDamage} (+${gainedScore} pts)`;
       feedbackColor = "#f59e0b";
     }
   } else {
-    feedbackText = isChargedShot ? `🔥 CHARGED! -${finalDamage}` : `💥 HIT -${finalDamage}`;
+    gainedScore = isChargedShot ? SCORE_POINTS.bodyCharged : SCORE_POINTS.bodyNormal;
+    feedbackText = isChargedShot
+      ? `🔥 CHARGED -${finalDamage} (+${gainedScore} pts)`
+      : `💥 HIT -${finalDamage} (+${gainedScore} pts)`;
     feedbackColor = isChargedShot ? "#fbbf24" : "#38bdf8";
   }
 
-  // อัปเดตเลือดและสถานะพิษ/สตั๊นของศัตรูใน Firebase
-  const enemyRef = db.ref(`rooms/${state.roomCode}/players/${hitEnemyId}`);
-  enemyRef.transaction((enemy) => {
+  // ลดเลือดศัตรู + ใส่สถานะสกิล
+  db.ref(`rooms/${state.roomCode}/players/${targetEnemy.id}`).transaction((enemy) => {
     if (!enemy || enemy.hp <= 0) return enemy;
     enemy.hp = Math.max(0, enemy.hp - finalDamage);
-    if (appliedSkill === "poison") {
-      enemy.poisonedAt = Date.now();
-    } else if (appliedSkill === "stun") {
-      enemy.stunnedAt = Date.now();
-    }
+    if (appliedSkill === "poison") enemy.poisonedAt = Date.now();
+    if (appliedSkill === "stun") enemy.stunnedAt = Date.now();
     return enemy;
+  });
+
+  // เพิ่มคะแนน Score ให้ตัวเองในห้องแบบเรียลไทม์
+  state.myScoreInMatch += gainedScore;
+  db.ref(`rooms/${state.roomCode}/players/${state.playerId}`).transaction((player) => {
+    if (!player) return player;
+    player.score = (player.score || 0) + gainedScore;
+    if (hitZone === "head") player.headshots = (player.headshots || 0) + 1;
+    return player;
   });
 
   if (appliedSkill === "poison") feedbackText += " ☠️";
@@ -1253,24 +1187,22 @@ function showHitFeedback(text, color) {
   clearTimeout(dom.hitFeedback._t);
   dom.hitFeedback._t = setTimeout(() => {
     dom.hitFeedback.classList.remove("show");
-  }, 750);
+  }, 800);
 }
 
 // ============================================================================
-// 16. ระบบสกิลพิเศษ 3 ปุ่ม (Poison, Stun, Stealth) พร้อม Cooldown นับถอยหลัง
+// 16. ระบบสกิลพิเศษ 3 ปุ่ม (Poison, Stun, Stealth) พร้อม Cooldown
 // ============================================================================
 function activateSkill(skillName) {
   if (state.role !== "player" || state.isStunned || state.matchEnded) return;
   const now = Date.now();
   if (now < state.skillReadyAt[skillName]) return;
 
-  // ตั้งเวลา Cooldown
   state.skillReadyAt[skillName] = now + SKILL_COOLDOWNS[skillName];
 
   if (skillName === "stealth") {
-    // หายตัว 4 วินาที (บนจอศัตรูจางลง opacity: 0.12 และซ่อนกรอบ Hitbox)
     db.ref(`rooms/${state.roomCode}/players/${state.playerId}/stealthUntil`).set(now + 4000);
-    showEventBanner("👻 หายตัว 4 วินาที! (หลุดทันทีเมื่อยิง)", 2200);
+    showEventBanner("👻 หายตัว 4 วินาที! (ซ่อน Hitbox บนจอศัตรู)", 2200);
   } else if (skillName === "poison") {
     state.armedSkill = "poison";
     showEventBanner("☠️ บัฟกระสุนพิษพร้อมใช้งาน!", 1800);
@@ -1295,13 +1227,11 @@ function startCooldownLoop() {
 
 function updateCooldownUI() {
   const now = Date.now();
-  const map = [
+  [
     { key: "poison", btn: dom.skillPoison },
     { key: "stun", btn: dom.skillStun },
     { key: "stealth", btn: dom.skillStealth }
-  ];
-
-  map.forEach(({ key, btn }) => {
+  ].forEach(({ key, btn }) => {
     const remainMs = state.skillReadyAt[key] - now;
     const overlay = btn.querySelector(".skill-cd-overlay");
     if (remainMs > 0) {
@@ -1316,9 +1246,7 @@ function updateCooldownUI() {
 }
 
 // ============================================================================
-// 17. ระบบแชตคนดู (Spectator Chat)
-//     บนหน้าจอผู้เล่น: มุมล่างซ้าย เหนือปุ่มสกิล, โปร่งแสง, pointer-events: none,
-//     ไม่เกิน 3 บรรทัด, ตัดท้ายด้วย ..., จางหายใน 5 วินาที
+// 17. ระบบแชตคนดู (ไม่เกิน 3 บรรทัด เหนือปุ่มสกิล จางหายใน 5 วินาที)
 // ============================================================================
 function sendSpectatorChat() {
   const text = dom.spectatorChatInput.value.trim();
@@ -1329,7 +1257,6 @@ function sendSpectatorChat() {
     text,
     ts: Date.now()
   });
-
   dom.spectatorChatInput.value = "";
 }
 
@@ -1349,15 +1276,12 @@ function pushPlayerChatToast(senderName, text) {
   const toast = document.createElement("div");
   toast.className = "chat-toast";
   toast.innerHTML = `<span class="chat-name">${escapeHtml(senderName)}:</span>${escapeHtml(text)}`;
-
   dom.playerChatOverlay.appendChild(toast);
 
-  // บังคับแสดงผลไม่เกิน 3 บรรทัด: ข้อความใหม่มาให้ดันข้อความเก่าสุดออกทันที
   while (dom.playerChatOverlay.children.length > 3) {
     dom.playerChatOverlay.firstElementChild.remove();
   }
 
-  // แต่ละข้อความจางหายไปเองภายใน 5 วินาที
   setTimeout(() => {
     toast.classList.add("fade-out");
     setTimeout(() => toast.remove(), 400);
@@ -1365,7 +1289,7 @@ function pushPlayerChatToast(senderName, text) {
 }
 
 // ============================================================================
-// 18. รับเหตุการณ์ป่วนเกมแบบเรียลไทม์จาก Admin Dashboard (Live Events)
+// 18. รับเหตุการณ์ป่วนเกมจาก Admin Dashboard (Live Events)
 // ============================================================================
 function listenAdminLiveEvents() {
   const joinedAt = Date.now();
@@ -1373,37 +1297,31 @@ function listenAdminLiveEvents() {
   state.eventRef.on("value", (snap) => {
     const ev = snap.val();
     if (!ev || !ev.id || ev.id === state.lastProcessedEventId) return;
-    if (ev.ts && ev.ts < joinedAt) return; // ไม่ทำงานกับ Event เก่าก่อนเข้าห้อง
+    if (ev.ts && ev.ts < joinedAt) return;
 
     state.lastProcessedEventId = ev.id;
 
-    if (ev.type === "medkit") {
-      // เสกกล่องพยาบาลกลางจอ (+35 HP เมื่อยิงโดน)
-      if (state.role === "player") {
-        state.medkitActive = true;
-        dom.medkitTarget.classList.remove("hidden");
-        showEventBanner("➕ กล่องพยาบาลปรากฏกลางจอ! ยิงเพื่อรับ +35 HP", 4000);
-        setTimeout(() => {
-          state.medkitActive = false;
-          dom.medkitTarget.classList.add("hidden");
-        }, 10000);
-      }
-    } else if (ev.type === "flip") {
-      // กลับด้านหน้าจอผู้เล่น 10 วินาที
-      if (state.role === "player") {
-        dom.gameScreen.classList.add("flipped");
-        showEventBanner("🙃 หน้าจอกลับด้าน 10 วินาที!", 3000);
-        clearTimeout(state.flipTimeoutId);
-        state.flipTimeoutId = setTimeout(() => {
-          dom.gameScreen.classList.remove("flipped");
-        }, 10000);
-      }
+    if (ev.type === "medkit" && state.role === "player") {
+      state.medkitActive = true;
+      dom.medkitTarget.classList.remove("hidden");
+      showEventBanner("➕ กล่องพยาบาลกลางจอ! ยิงเพื่อรับ +35 HP", 4000);
+      setTimeout(() => {
+        state.medkitActive = false;
+        dom.medkitTarget.classList.add("hidden");
+      }, 10000);
+    } else if (ev.type === "flip" && state.role === "player") {
+      dom.gameScreen.classList.add("flipped");
+      showEventBanner("🙃 หน้าจอกลับด้าน 10 วินาที!", 3000);
+      clearTimeout(state.flipTimeoutId);
+      state.flipTimeoutId = setTimeout(() => {
+        dom.gameScreen.classList.remove("flipped");
+      }, 10000);
     } else if (ev.type === "suddenDeath") {
-      // Sudden Death: ปรับเลือดผู้เล่นทุกคนเหลือ 1
       showEventBanner("💀 SUDDEN DEATH! เลือดทุกคนเหลือ 1 HP!", 4000);
       if (state.role === "player" && state.roomCode) {
-        const myHpRef = db.ref(`rooms/${state.roomCode}/players/${state.playerId}/hp`);
-        myHpRef.transaction((hp) => (hp && hp > 0 ? 1 : hp));
+        db.ref(`rooms/${state.roomCode}/players/${state.playerId}/hp`).transaction((hp) =>
+          hp && hp > 0 ? 1 : hp
+        );
       }
     }
   });
@@ -1419,7 +1337,7 @@ function showEventBanner(text, duration = 2500) {
 }
 
 // ============================================================================
-// 19. ตรวจสอบผู้ชนะและอัปเดตคะแนนลง Leaderboard
+// 19. ตรวจสอบผู้ชนะ บันทึก Score ลง Leaderboard และปุ่มเล่นรอบใหม่ (Rematch)
 // ============================================================================
 function checkMatchWinner(playersMap) {
   if (state.matchEnded) return;
@@ -1427,7 +1345,6 @@ function checkMatchWinner(playersMap) {
   const bluePlayers = players.filter((p) => p.team === "blue");
   const redPlayers = players.filter((p) => p.team === "red");
 
-  // ต้องมีผู้เล่นอย่างน้อยฝั่งละ 1 คนจึงจะนับผลแพ้ชนะ
   if (bluePlayers.length === 0 || redPlayers.length === 0) return;
 
   const blueAlive = bluePlayers.some((p) => (p.hp || 0) > 0);
@@ -1436,37 +1353,66 @@ function checkMatchWinner(playersMap) {
   if (!blueAlive || !redAlive) {
     state.matchEnded = true;
     const winningTeam = blueAlive ? "blue" : "red";
-    const winLabel = winningTeam === "blue" ? "🔵 ทีมสีน้ำเงิน (BLUE) ชนะ!" : "🔴 ทีมสีแดง (RED) ชนะ!";
+    const didIWin = state.role === "player" && state.team === winningTeam;
 
-    dom.gameoverTitle.textContent = winLabel;
+    // โบนัสชนะรอบ +100 Score
+    const bonusWin = didIWin ? SCORE_POINTS.winRound : 0;
+    const roundTotalScore = state.myScoreInMatch + bonusWin;
+
+    dom.gameoverTitle.textContent =
+      winningTeam === "blue" ? "🔵 ทีมสีน้ำเงิน (BLUE) ชนะ!" : "🔴 ทีมสีแดง (RED) ชนะ!";
+
     dom.gameoverDesc.textContent =
       state.role === "spectator"
-        ? "การดวลจบลงแล้ว ขอบคุณที่ร่วมรับชม!"
-        : state.team === winningTeam
-          ? `ยินดีด้วย! คุณพาทีมคว้าชัยชนะ (Headshot ในรอบนี้: ${state.myHeadshotsInMatch})`
-          : `พ่ายแพ้ในรอบนี้ ลองแก้มือใหม่อีกครั้ง! (Headshot: ${state.myHeadshotsInMatch})`;
+        ? "จบรอบการดวลแล้ว!"
+        : `คะแนนรอบนี้: ${roundTotalScore} pts${didIWin ? " (รวมโบนัสชนะ +100)" : ""} • Headshot: ${state.myHeadshotsInMatch}`;
 
     dom.gameoverModal.classList.remove("hidden");
 
-    // บันทึกสถิติของตัวเองลง Leaderboard
     if (state.role === "player") {
-      recordLeaderboardStats(state.nickname, state.team === winningTeam, state.myHeadshotsInMatch);
+      if (bonusWin > 0) {
+        db.ref(`rooms/${state.roomCode}/players/${state.playerId}/score`).transaction(
+          (s) => (s || 0) + bonusWin
+        );
+      }
+      recordLeaderboardStats(state.nickname, didIWin, state.myHeadshotsInMatch, roundTotalScore);
+      state.myScoreInMatch = 0;
+      state.myHeadshotsInMatch = 0;
     }
   }
 }
 
-function recordLeaderboardStats(name, didWin, headshots) {
+// กดเล่นรอบใหม่ทันทีโดยไม่ต้องออกจากห้อง (รีเซ็ต HP ทุกคนเต็ม)
+async function handleRematch() {
+  if (!state.roomCode || !state.roomData || !db) return;
+  const players = state.roomData.players || {};
+  const startingHp = state.settings.startingHp || state.roomData.startingHp || 100;
+  const updates = {};
+
+  Object.keys(players).forEach((pid) => {
+    updates[`rooms/${state.roomCode}/players/${pid}/hp`] = startingHp;
+    updates[`rooms/${state.roomCode}/players/${pid}/maxHp`] = startingHp;
+    updates[`rooms/${state.roomCode}/players/${pid}/stealthUntil`] = 0;
+  });
+  updates[`rooms/${state.roomCode}/roundId`] = (state.roomData.roundId || 1) + 1;
+
+  await db.ref().update(updates);
+}
+
+function recordLeaderboardStats(name, didWin, headshots, score) {
   if (!db || !name) return;
   const safeKey = name.toLowerCase().replace(/[.#$\[\]/\s]+/g, "_");
   db.ref(`leaderboard/${safeKey}`).transaction((entry) => {
     if (!entry) {
       return {
         name,
+        score: score || 0,
         wins: didWin ? 1 : 0,
         headshots: headshots || 0
       };
     }
     entry.name = name;
+    entry.score = (entry.score || 0) + (score || 0);
     entry.wins = (entry.wins || 0) + (didWin ? 1 : 0);
     entry.headshots = (entry.headshots || 0) + (headshots || 0);
     return entry;
@@ -1474,7 +1420,7 @@ function recordLeaderboardStats(name, didWin, headshots) {
 }
 
 // ============================================================================
-// 20. ออกจากห้องและคืนทรัพยากรทั้งหมด (กล้อง, PeerJS, AI, Firebase)
+// 20. ออกจากห้องและคืนทรัพยากรทั้งหมด
 // ============================================================================
 function leaveRoom(roomAlreadyDeleted) {
   state.aiRunning = false;
@@ -1503,7 +1449,10 @@ function leaveRoom(roomAlreadyDeleted) {
     state.localStream = null;
   }
 
-  // รีเซ็ตเอฟเฟกต์ UI
+  if (document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
+
   dom.gameScreen.classList.remove("flipped");
   dom.poisonOverlay.classList.add("hidden");
   dom.stunOverlay.classList.add("hidden");
@@ -1518,7 +1467,6 @@ function leaveRoom(roomAlreadyDeleted) {
   state.remoteStreams = {};
 }
 
-// ป้องกัน XSS สำหรับชื่อผู้เล่นและข้อความแชต
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -1527,5 +1475,4 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
-// เริ่มทำงานเมื่อโหลดหน้าเว็บเสร็จ
 document.addEventListener("DOMContentLoaded", initApp);
