@@ -19,15 +19,15 @@
 
   <style>
     /* =========================================================================
-       สไตล์หลักสำหรับเกม AR มือถือแนวนอน (Landscape FPS)
-       รองรับ iOS Safari และ Android Chrome อย่างสมบูรณ์
+       ระบบบังคับแสดงผลแนวนอน (Auto-Landscape) ทั้งแอป
+       ไม่ว่าจะถือมือถือแนวตั้งหรือแนวนอน ตัวหนังสือและ UI ทุกอย่างจะเป็นแนวนอนเสมอ
        ========================================================================= */
     :root {
       --bg-dark: #0a0e17;
-      --panel-bg: rgba(16, 24, 40, 0.9);
+      --panel-bg: rgba(15, 23, 42, 0.9);
       --blue-team: #3b82f6;
       --red-team: #ef4444;
-      --gold: #f59e0b;
+      --gold: #fbbf24;
       --green: #22c55e;
       --purple: #a855f7;
       --text-main: #f8fafc;
@@ -45,7 +45,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: var(--bg-dark);
+      background: #000;
       color: var(--text-main);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
       touch-action: manipulation;
@@ -57,43 +57,59 @@
       display: none !important;
     }
 
+    /* คอนเทนเนอร์หลักของทั้งแอป: แนวนอนเต็มจอเสมอ */
+    #app-landscape-shell {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-dark);
+    }
+
+    /* หากหน้าจอมือถือเป็นแนวตั้ง (Portrait) ให้หมุนทั้งแอปเป็นแนวนอน 90 องศาอัตโนมัติ */
+    @media (orientation: portrait) {
+      #app-landscape-shell {
+        width: 100vh;
+        height: 100vw;
+        transform: rotate(90deg) translateY(-100%);
+        transform-origin: top left;
+      }
+    }
+
     /* =========================================================================
-       หน้า Lobby (รองรับทั้งแนวตั้งและแนวนอน)
+       หน้า Lobby แนวนอน (จัดระเบียบ 2 คอลัมน์ซ้าย-ขวา อ่านง่าย ไม่ซ้อนทับ)
        ========================================================================= */
     #lobby-screen {
       width: 100%;
       height: 100%;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-      background: radial-gradient(circle at top, #172554 0%, #0a0e17 65%);
+      padding: 10px 18px;
+      background: radial-gradient(circle at top, #172554 0%, #0a0e17 70%);
       display: flex;
       flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .lobby-header {
+      display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 12px;
+      flex-shrink: 0;
     }
 
-    .lobby-layout {
-      width: 100%;
-      max-width: 860px;
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 12px;
-      align-items: start;
+    .brand-title-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      white-space: nowrap;
     }
 
-    @media (orientation: landscape) and (min-width: 640px) {
-      .lobby-layout {
-        grid-template-columns: 1.1fr 0.9fr;
-      }
-    }
-
-    .brand-header {
-      text-align: center;
-    }
-
-    .brand-header h1 {
-      font-size: 1.55rem;
+    .brand-title-wrap h1 {
+      font-size: 1.25rem;
       font-weight: 900;
       letter-spacing: 0.5px;
       background: linear-gradient(90deg, #60a5fa, #f8fafc, #f87171);
@@ -101,62 +117,91 @@
       -webkit-text-fill-color: transparent;
     }
 
-    .brand-header p {
-      font-size: 0.8rem;
+    .brand-title-wrap span {
+      font-size: 0.72rem;
       color: var(--text-muted);
-      margin-top: 2px;
+    }
+
+    .admin-link {
+      font-size: 0.74rem;
+      color: #93c5fd;
+      text-decoration: none;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      padding: 5px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
     }
 
     #config-warning {
-      width: 100%;
-      max-width: 860px;
       background: rgba(245, 158, 11, 0.16);
       border: 1px solid rgba(245, 158, 11, 0.6);
       color: #fde68a;
-      padding: 10px 12px;
-      border-radius: 12px;
-      font-size: 0.8rem;
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-size: 0.75rem;
+      flex-shrink: 0;
+    }
+
+    .lobby-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 12px;
+      align-items: stretch;
     }
 
     .card {
-      width: 100%;
       background: var(--panel-bg);
-      border: 1px solid rgba(148, 163, 184, 0.18);
-      border-radius: 16px;
-      padding: 14px;
-      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
     }
 
     .card-title {
-      font-size: 0.88rem;
-      font-weight: 700;
+      font-size: 0.8rem;
+      font-weight: 800;
       color: #cbd5e1;
-      margin-bottom: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      white-space: nowrap;
     }
 
-    .input-group {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      margin-bottom: 10px;
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
     }
 
-    .input-group label {
-      font-size: 0.78rem;
+    .row-name-mode {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 8px;
+      align-items: end;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 0.7rem;
       color: var(--text-muted);
+      margin-bottom: 3px;
+      white-space: nowrap;
     }
 
     input[type="text"] {
       width: 100%;
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      background: rgba(15, 23, 42, 0.9);
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(2, 6, 23, 0.85);
       color: #fff;
-      font-size: 0.95rem;
+      font-size: 0.88rem;
       outline: none;
       user-select: text;
       -webkit-user-select: text;
@@ -169,97 +214,96 @@
     .mode-selector {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-bottom: 10px;
+      gap: 6px;
     }
 
     .mode-btn {
-      padding: 8px;
-      border-radius: 10px;
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      background: rgba(15, 23, 42, 0.7);
+      padding: 8px 6px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(15, 23, 42, 0.8);
       color: var(--text-muted);
-      font-weight: 700;
-      font-size: 0.82rem;
+      font-weight: 800;
+      font-size: 0.78rem;
+      white-space: nowrap;
       cursor: pointer;
     }
 
     .mode-btn.active {
-      background: linear-gradient(135deg, rgba(59, 130, 246, 0.35), rgba(239, 68, 68, 0.35));
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.45), rgba(239, 68, 68, 0.45));
       border-color: #60a5fa;
       color: #fff;
     }
 
     .btn {
       width: 100%;
-      padding: 11px;
+      padding: 9px 10px;
       border: none;
-      border-radius: 10px;
-      font-size: 0.9rem;
+      border-radius: 9px;
+      font-size: 0.84rem;
       font-weight: 800;
       color: #fff;
       cursor: pointer;
+      white-space: nowrap;
       transition: transform 0.1s;
     }
 
-    .btn:active {
-      transform: scale(0.97);
+    .btn:active { transform: scale(0.97); }
+    .btn-create { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
+    .btn-join { background: linear-gradient(135deg, #dc2626, #b91c1c); }
+    .btn-spectate { background: linear-gradient(135deg, #475569, #334155); }
+
+    .join-bar {
+      display: grid;
+      grid-template-columns: 110px 1fr 1fr;
+      gap: 6px;
+      align-items: center;
     }
 
-    .btn-create {
-      background: linear-gradient(135deg, #2563eb, #1d4ed8);
-      margin-bottom: 8px;
-    }
-
-    .join-row {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-
-    .join-row input {
-      flex: 1;
+    .join-bar input {
       text-transform: uppercase;
-      letter-spacing: 3px;
+      letter-spacing: 2px;
       text-align: center;
       font-weight: 800;
     }
 
-    .join-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-    }
-
-    .btn-join { background: linear-gradient(135deg, #dc2626, #b91c1c); }
-    .btn-spectate { background: linear-gradient(135deg, #475569, #334155); }
-
     .lobby-error {
       color: #fca5a5;
-      font-size: 0.8rem;
-      margin-top: 6px;
+      font-size: 0.76rem;
       min-height: 16px;
       text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    /* ตาราง Leaderboard Top 10 */
+    /* ตาราง Leaderboard Top 10 (เลื่อนขึ้นลงได้ภายในกล่อง) */
+    .leaderboard-scroll {
+      flex: 1;
+      overflow-y: auto;
+      min-height: 0;
+    }
+
     .leaderboard-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
     }
 
     .leaderboard-table th,
     .leaderboard-table td {
-      padding: 6px 5px;
+      padding: 5px 4px;
       text-align: left;
       border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      white-space: nowrap;
     }
 
     .leaderboard-table th {
       color: var(--text-muted);
-      font-weight: 600;
-      font-size: 0.72rem;
+      font-size: 0.7rem;
+      position: sticky;
+      top: 0;
+      background: #0f172a;
     }
 
     .leaderboard-table td.num,
@@ -271,30 +315,31 @@
     .rank-2 { color: #e2e8f0; font-weight: 800; }
     .rank-3 { color: #fb923c; font-weight: 800; }
 
-    .admin-link {
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      text-decoration: none;
-    }
-
     /* =========================================================================
-       หน้าจอเล่นเกมแนวนอนเต็มจอ (AR Camera FPS View)
+       หน้าจอเล่นเกมแนวนอนเต็มจอ (Landscape FPS)
        ========================================================================= */
     #game-screen {
-      position: fixed;
-      inset: 0;
+      position: relative;
       width: 100%;
       height: 100%;
       background: #000;
       overflow: hidden;
-      transition: transform 0.5s ease;
     }
 
-    #game-screen.flipped {
+    /* ชั้นในสำหรับเอฟเฟกต์กลับหัว 180 องศาจาก Admin (ไม่ชนกับ rotate 90 องศาของจอ) */
+    #game-stage-inner {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transition: transform 0.45s ease;
+    }
+
+    #game-stage-inner.flipped {
       transform: rotate(180deg);
     }
 
-    /* กล้องหลังเต็มจอสำหรับผู้เล่น (เห็นศัตรูตรงหน้าผ่านกล้องเราเอง) */
+    /* กล้องหลังเต็มจอ + Canvas Hitbox */
     #ar-camera-stage {
       position: absolute;
       inset: 0;
@@ -320,7 +365,7 @@
       z-index: 5;
     }
 
-    /* กริดวิดีโอสำหรับโหมดคนดู (Spectator เท่านั้น) */
+    /* กริดวิดีโอสำหรับโหมดคนดู (Spectator) */
     #spectator-video-grid {
       position: absolute;
       inset: 0;
@@ -343,7 +388,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       background: #0b1120;
     }
 
@@ -358,67 +403,35 @@
       position: absolute;
       bottom: 8px;
       left: 8px;
-      background: rgba(0, 0, 0, 0.65);
+      background: rgba(0, 0, 0, 0.68);
       padding: 3px 8px;
       border-radius: 8px;
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       font-weight: 700;
+      white-space: nowrap;
     }
 
     /* =========================================================================
-       แจ้งเตือนให้หมุนมือถือเป็นแนวนอน (แสดงเฉพาะตอนถือแนวตั้งในหน้าเกม)
-       ========================================================================= */
-    #rotate-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.94);
-      z-index: 60;
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      padding: 24px;
-      gap: 12px;
-    }
-
-    #rotate-overlay .rotate-icon {
-      font-size: 3.4rem;
-      animation: rotateHint 1.6s ease-in-out infinite;
-    }
-
-    @keyframes rotateHint {
-      0%, 100% { transform: rotate(0deg); }
-      50% { transform: rotate(-90deg); }
-    }
-
-    @media (orientation: portrait) {
-      #game-screen:not(.hidden):not(.ignore-portrait) #rotate-overlay {
-        display: flex;
-      }
-    }
-
-    /* =========================================================================
-       HUD ด้านบนสำหรับแนวนอน (กระชับ ไม่บังกลางจอ)
+       HUD ด้านบนแนวนอน: จัดเป็นแถวเดียวชัดเจน BLUE | ห้อง+Score+ปุ่ม | RED
        ========================================================================= */
     #top-hud {
       position: absolute;
-      top: max(6px, env(safe-area-inset-top));
-      left: max(10px, env(safe-area-inset-left));
-      right: max(10px, env(safe-area-inset-right));
+      top: 8px;
+      left: 12px;
+      right: 12px;
       z-index: 20;
       display: grid;
-      grid-template-columns: 1fr auto 1fr;
+      grid-template-columns: minmax(150px, 1fr) auto minmax(150px, 1fr);
       align-items: start;
       gap: 10px;
       pointer-events: none;
     }
 
     .team-hp-box {
-      background: rgba(15, 23, 42, 0.72);
+      background: rgba(15, 23, 42, 0.74);
       border-radius: 10px;
       padding: 5px 8px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       backdrop-filter: blur(4px);
     }
 
@@ -428,9 +441,12 @@
     .team-hp-header {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       font-size: 0.7rem;
       font-weight: 800;
       margin-bottom: 3px;
+      white-space: nowrap;
+      gap: 6px;
     }
 
     .player-hp-item { margin-bottom: 3px; }
@@ -439,15 +455,24 @@
     .player-hp-meta {
       display: flex;
       justify-content: space-between;
-      font-size: 0.66rem;
+      align-items: center;
+      font-size: 0.68rem;
       color: #e2e8f0;
       margin-bottom: 2px;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .player-name-ellipsis {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 110px;
     }
 
     .hp-bar-track {
       width: 100%;
       height: 6px;
-      background: rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.18);
       border-radius: 999px;
       overflow: hidden;
     }
@@ -462,124 +487,120 @@
     .hp-bar-fill.blue { background: linear-gradient(90deg, #2563eb, #60a5fa); }
     .hp-bar-fill.red { background: linear-gradient(90deg, #ef4444, #f87171); }
 
-    /* กล่องตรงกลางบน: รหัสห้อง + Score + ปุ่มออก */
-    .center-hud-box {
+    /* กล่องกลางด้านบน: เรียงแนวนอนแถวเดียว */
+    .center-hud-bar {
       display: flex;
-      flex-direction: column;
       align-items: center;
-      gap: 4px;
-      pointer-events: auto;
-    }
-
-    .room-score-pill {
+      gap: 6px;
       background: rgba(15, 23, 42, 0.85);
       border: 1px solid rgba(148, 163, 184, 0.35);
-      padding: 4px 12px;
+      padding: 5px 10px;
       border-radius: 999px;
-      font-size: 0.74rem;
-      font-weight: 800;
-      display: flex;
-      align-items: center;
-      gap: 10px;
+      pointer-events: auto;
       white-space: nowrap;
     }
 
-    .score-highlight {
-      color: #fbbf24;
+    #room-badge {
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: #e2e8f0;
     }
 
-    .hud-mini-actions {
-      display: flex;
-      gap: 6px;
+    .score-pill {
+      font-size: 0.76rem;
+      font-weight: 900;
+      color: var(--gold);
+      padding-left: 6px;
+      border-left: 1px solid rgba(148, 163, 184, 0.3);
     }
 
     .icon-btn {
-      background: rgba(15, 23, 42, 0.8);
+      background: rgba(30, 41, 59, 0.9);
       border: 1px solid rgba(148, 163, 184, 0.35);
       color: #fff;
-      padding: 3px 9px;
+      padding: 3px 8px;
       border-radius: 999px;
-      font-size: 0.7rem;
+      font-size: 0.68rem;
       font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
     }
 
-    /* แถบเลือกเป้าศัตรู (แสดงเฉพาะตอนโหมด 2v2 ที่มีศัตรู 2 คน) */
+    /* แถบเลือกเป้าศัตรู (โหมด 2v2 เมื่อมีศัตรู 2 คน) */
     #target-selector-bar {
       position: absolute;
-      top: 64px;
+      top: 48px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 22;
       display: flex;
       gap: 6px;
-      background: rgba(15, 23, 42, 0.75);
-      padding: 4px 8px;
+      background: rgba(15, 23, 42, 0.78);
+      padding: 3px 8px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.2);
+      white-space: nowrap;
     }
 
     .target-chip {
       border: none;
-      background: rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.14);
       color: #e2e8f0;
-      padding: 3px 10px;
+      padding: 3px 9px;
       border-radius: 999px;
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
     }
 
-    .target-chip.active {
-      background: #ef4444;
-      color: #fff;
-    }
+    .target-chip.active { background: #ef4444; color: #fff; }
 
-    /* แบนเนอร์แจ้งเตือนเหตุการณ์ / สถานะ */
+    /* แบนเนอร์แจ้งเตือนแนวนอน */
     #event-banner {
       position: absolute;
-      top: 66px;
+      top: 52px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 25;
-      background: rgba(245, 158, 11, 0.94);
+      background: rgba(245, 158, 11, 0.95);
       color: #111827;
-      padding: 5px 14px;
+      padding: 4px 14px;
       border-radius: 999px;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       font-weight: 900;
       white-space: nowrap;
       pointer-events: none;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
     }
 
-    /* แถบแจ้งเตือนรอคู่ต่อสู้ (ยังส่องกล้องหลังรอได้เลย) */
     #waiting-opponent-pill {
       position: absolute;
-      top: 50%;
+      top: 56px;
       left: 50%;
-      transform: translate(-50%, -140%);
+      transform: translateX(-50%);
       z-index: 19;
-      background: rgba(15, 23, 42, 0.82);
+      background: rgba(15, 23, 42, 0.85);
       border: 1px solid #60a5fa;
       color: #e2e8f0;
-      padding: 6px 14px;
+      padding: 5px 14px;
       border-radius: 999px;
-      font-size: 0.8rem;
+      font-size: 0.76rem;
       font-weight: 700;
+      white-space: nowrap;
       pointer-events: none;
     }
 
     /* =========================================================================
-       เป้าเล็ง (Crosshair) และวงแหวนชาร์จพลังตรงกลางจอ
+       เป้าเล็งกลางจอ (Crosshair) และวงแหวนชาร์จพลัง
        ========================================================================= */
     #crosshair-container {
       position: absolute;
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
-      width: 84px;
-      height: 84px;
+      width: 80px;
+      height: 80px;
       pointer-events: none;
       z-index: 18;
       display: flex;
@@ -589,8 +610,8 @@
 
     #charge-svg {
       position: absolute;
-      width: 84px;
-      height: 84px;
+      width: 80px;
+      height: 80px;
       transform: rotate(-90deg);
     }
 
@@ -609,9 +630,7 @@
       stroke-dashoffset: 226.19;
     }
 
-    #charge-ring-progress.charged {
-      stroke: #fbbf24;
-    }
+    #charge-ring-progress.charged { stroke: #fbbf24; }
 
     .crosshair-dot {
       width: 8px;
@@ -629,30 +648,20 @@
       background: rgba(255, 255, 255, 0.9);
     }
 
-    .crosshair-dot::before {
-      width: 26px;
-      height: 2px;
-      left: -9px;
-      top: 3px;
-    }
-
-    .crosshair-dot::after {
-      width: 2px;
-      height: 26px;
-      top: -9px;
-      left: 3px;
-    }
+    .crosshair-dot::before { width: 24px; height: 2px; left: -8px; top: 3px; }
+    .crosshair-dot::after { width: 2px; height: 24px; top: -8px; left: 3px; }
 
     #hit-feedback {
       position: absolute;
-      top: 38%;
+      top: 34%;
       left: 50%;
       transform: translate(-50%, -50%);
-      font-size: 1.45rem;
+      font-size: 1.3rem;
       font-weight: 900;
       text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
       pointer-events: none;
       z-index: 26;
+      white-space: nowrap;
       opacity: 0;
       transition: opacity 0.2s, transform 0.2s;
     }
@@ -662,15 +671,14 @@
       transform: translate(-50%, -70%);
     }
 
-    /* กล่องพยาบาลกลางจอจาก Admin Live Event */
     #medkit-target {
       position: absolute;
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
-      width: 74px;
-      height: 74px;
-      border-radius: 16px;
+      width: 70px;
+      height: 70px;
+      border-radius: 14px;
       background: rgba(34, 197, 94, 0.92);
       border: 3px solid #fff;
       display: flex;
@@ -679,19 +687,18 @@
       justify-content: center;
       font-weight: 900;
       color: #fff;
-      box-shadow: 0 0 24px rgba(34, 197, 94, 0.85);
       z-index: 16;
       pointer-events: none;
     }
 
     /* =========================================================================
-       กล่องข้อความแชตคนดู (มุมล่างซ้าย เหนือปุ่มสกิล 3 ปุ่ม, สูงสุด 3 บรรทัด)
+       แชตคนดู (ล่างซ้าย เหนือปุ่มสกิล 3 ปุ่ม, สูงสุด 3 บรรทัด, pointer-events: none)
        ========================================================================= */
     #player-chat-overlay {
       position: absolute;
-      left: max(14px, env(safe-area-inset-left));
-      bottom: calc(max(12px, env(safe-area-inset-bottom)) + 72px);
-      width: min(36vw, 250px);
+      left: 14px;
+      bottom: 78px;
+      width: 240px;
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -700,11 +707,11 @@
     }
 
     .chat-toast {
-      background: rgba(0, 0, 0, 0.48);
+      background: rgba(0, 0, 0, 0.5);
       color: #f8fafc;
-      padding: 4px 8px;
+      padding: 3px 8px;
       border-radius: 8px;
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       line-height: 1.3;
       white-space: nowrap;
       overflow: hidden;
@@ -722,13 +729,14 @@
     .chat-toast.fade-out { opacity: 0; }
 
     /* =========================================================================
-       ปุ่มสกิลพิเศษ 3 ปุ่ม (ล่างซ้าย) และปุ่มยิง FIRE (ล่างขวา) สำหรับแนวนอน
+       ปุ่มสกิล 3 ปุ่ม (ล่างซ้าย) และปุ่มยิง FIRE (ล่างขวา)
        ========================================================================= */
     #skill-bar {
       position: absolute;
-      left: max(14px, env(safe-area-inset-left));
-      bottom: max(12px, env(safe-area-inset-bottom));
+      left: 14px;
+      bottom: 12px;
       display: flex;
+      flex-direction: row;
       gap: 8px;
       z-index: 24;
     }
@@ -737,9 +745,9 @@
       position: relative;
       width: 56px;
       height: 56px;
-      border-radius: 14px;
+      border-radius: 12px;
       border: 2px solid rgba(255, 255, 255, 0.35);
-      background: rgba(15, 23, 42, 0.8);
+      background: rgba(15, 23, 42, 0.82);
       color: #fff;
       display: flex;
       flex-direction: column;
@@ -747,13 +755,14 @@
       justify-content: center;
       font-size: 0.64rem;
       font-weight: 800;
+      white-space: nowrap;
       cursor: pointer;
       touch-action: none;
       overflow: hidden;
     }
 
     .skill-btn .skill-icon {
-      font-size: 1.2rem;
+      font-size: 1.15rem;
       line-height: 1;
       margin-bottom: 2px;
     }
@@ -761,40 +770,32 @@
     .skill-btn.poison { border-color: #22c55e; }
     .skill-btn.stun { border-color: #eab308; }
     .skill-btn.stealth { border-color: #a855f7; }
-
-    .skill-btn.armed {
-      box-shadow: 0 0 14px #fff;
-      transform: scale(1.06);
-    }
-
-    .skill-btn:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
+    .skill-btn.armed { box-shadow: 0 0 14px #fff; transform: scale(1.06); }
+    .skill-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
     .skill-cd-overlay {
       position: absolute;
       inset: 0;
-      background: rgba(0, 0, 0, 0.72);
+      background: rgba(0, 0, 0, 0.75);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1.1rem;
+      font-size: 1.05rem;
       font-weight: 900;
       color: #fbbf24;
     }
 
     #fire-btn {
       position: absolute;
-      right: max(18px, env(safe-area-inset-right));
-      bottom: max(14px, env(safe-area-inset-bottom));
-      width: 90px;
-      height: 90px;
+      right: 18px;
+      bottom: 12px;
+      width: 86px;
+      height: 86px;
       border-radius: 50%;
       border: 3px solid rgba(255, 255, 255, 0.9);
       background: radial-gradient(circle at 30% 30%, #ff5757, #b91c1c);
       color: #fff;
-      font-size: 1.05rem;
+      font-size: 1rem;
       font-weight: 900;
       letter-spacing: 1px;
       box-shadow: 0 6px 22px rgba(239, 68, 68, 0.65);
@@ -805,26 +806,23 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
+      white-space: nowrap;
     }
 
-    #fire-btn small {
-      font-size: 0.58rem;
-      font-weight: 600;
-      opacity: 0.9;
-    }
+    #fire-btn small { font-size: 0.56rem; font-weight: 600; opacity: 0.92; }
 
     #fire-btn.charging {
       transform: scale(0.94);
       background: radial-gradient(circle at 30% 30%, #fbbf24, #d97706);
-      box-shadow: 0 0 28px rgba(251, 191, 36, 0.95);
+      box-shadow: 0 0 26px rgba(251, 191, 36, 0.95);
     }
 
     /* ช่องแชตคนดู (Spectator) */
     #spectator-chat-bar {
       position: absolute;
-      left: max(12px, env(safe-area-inset-left));
-      right: max(12px, env(safe-area-inset-right));
-      bottom: max(10px, env(safe-area-inset-bottom));
+      left: 14px;
+      right: 14px;
+      bottom: 10px;
       display: flex;
       gap: 8px;
       z-index: 25;
@@ -834,20 +832,20 @@
       border: 1px solid rgba(148, 163, 184, 0.3);
     }
 
-    #spectator-chat-input { flex: 1; padding: 8px 10px; font-size: 0.88rem; }
+    #spectator-chat-input { flex: 1; padding: 7px 10px; font-size: 0.84rem; }
     #spectator-chat-send { width: auto; padding: 0 16px; background: #2563eb; }
 
-    /* เอฟเฟกต์สถานะผิดปกติ: พิษ, โดนยิง, สตั๊น */
+    /* เอฟเฟกต์สถานะผิดปกติ (อยู่ภายในคอนเทนเนอร์แนวนอน) */
     #poison-overlay {
-      position: fixed;
+      position: absolute;
       inset: 0;
       pointer-events: none;
       z-index: 30;
-      box-shadow: inset 0 0 48px 14px rgba(34, 197, 94, 0.85);
+      box-shadow: inset 0 0 44px 12px rgba(34, 197, 94, 0.85);
     }
 
     #stun-overlay {
-      position: fixed;
+      position: absolute;
       inset: 0;
       background: rgba(255, 255, 255, 0.94);
       z-index: 40;
@@ -856,13 +854,13 @@
       align-items: center;
       justify-content: center;
       color: #0f172a;
-      font-size: 1.5rem;
+      font-size: 1.4rem;
       font-weight: 900;
       pointer-events: auto;
     }
 
     #damage-flash {
-      position: fixed;
+      position: absolute;
       inset: 0;
       background: rgba(239, 68, 68, 0.45);
       pointer-events: none;
@@ -873,9 +871,9 @@
 
     #damage-flash.show { opacity: 1; }
 
-    /* หน้าต่างสรุปผลเมื่อจบเกม + ปุ่มเล่นรอบใหม่ทันที */
+    /* หน้าต่างสรุปผลจบเกม (แนวนอน) */
     #gameover-modal {
-      position: fixed;
+      position: absolute;
       inset: 0;
       background: rgba(2, 6, 23, 0.86);
       z-index: 50;
@@ -887,16 +885,16 @@
 
     .modal-box {
       width: 100%;
-      max-width: 360px;
+      max-width: 380px;
       background: #0f172a;
       border: 1px solid rgba(148, 163, 184, 0.35);
-      border-radius: 18px;
-      padding: 20px 18px;
+      border-radius: 16px;
+      padding: 18px;
       text-align: center;
     }
 
-    .modal-box h2 { font-size: 1.4rem; margin-bottom: 6px; }
-    .modal-box p { font-size: 0.88rem; color: var(--text-muted); margin-bottom: 14px; }
+    .modal-box h2 { font-size: 1.3rem; margin-bottom: 6px; white-space: nowrap; }
+    .modal-box p { font-size: 0.84rem; color: var(--text-muted); margin-bottom: 14px; }
 
     .modal-actions {
       display: grid;
@@ -906,207 +904,204 @@
   </style>
 </head>
 <body>
-  <!-- =======================================================================
-       หน้า Lobby
-       ======================================================================= -->
-  <section id="lobby-screen">
-    <div class="brand-header">
-      <h1>AR CAMERA DUEL 2v2</h1>
-      <p>ดวลปืน AR กล้องหลังแบบแนวนอน • ส่องศัตรูแล้วยิงเก็บ Score ทันที</p>
-    </div>
-
-    <div id="config-warning" class="hidden">
-      ⚠️ ยังไม่ได้ตั้งค่า <strong>firebaseConfig</strong> ในไฟล์ <code>app.js</code>
-    </div>
-
-    <div class="lobby-layout">
-      <!-- กล่องสร้าง/เข้าห้อง -->
-      <div class="card">
-        <div class="input-group">
-          <label for="nickname-input">ชื่อเล่นของคุณ (บังคับกรอก)</label>
-          <input id="nickname-input" type="text" maxlength="14" placeholder="เช่น SniperTH" autocomplete="off" />
+  <!-- คอนเทนเนอร์แนวนอนของทั้งแอป (หมุน 90 องศาอัตโนมัติถ้าถือแนวตั้ง) -->
+  <div id="app-landscape-shell">
+    <!-- =====================================================================
+         หน้า Lobby แนวนอน 2 คอลัมน์
+         ===================================================================== -->
+    <section id="lobby-screen">
+      <div class="lobby-header">
+        <div class="brand-title-wrap">
+          <h1>AR CAMERA DUEL 2v2</h1>
+          <span>เกมดวลปืน AR กล้องหลังแนวนอน • ยิงเก็บ Score ทันที</span>
         </div>
-
-        <div class="card-title">เลือกโหมดการแข่งขัน</div>
-        <div class="mode-selector">
-          <button type="button" class="mode-btn active" data-mode="1v1">⚔️ 1 vs 1<br><small>สูงสุด 2 คน</small></button>
-          <button type="button" class="mode-btn" data-mode="2v2">🛡️ 2 vs 2<br><small>BLUE vs RED (4 คน)</small></button>
-        </div>
-
-        <button id="btn-create-room" class="btn btn-create">➕ สร้างห้องใหม่ (สุ่มรหัส 4 ตัว)</button>
-
-        <div class="join-row">
-          <input id="room-code-input" type="text" maxlength="4" placeholder="รหัสห้อง 4 ตัว" autocomplete="off" />
-        </div>
-
-        <div class="join-actions">
-          <button id="btn-join-room" class="btn btn-join">🎯 เข้าร่วมสู้</button>
-          <button id="btn-spectate-room" class="btn btn-spectate">👁️ เข้าชม (คนดู)</button>
-        </div>
-
-        <div id="lobby-error" class="lobby-error"></div>
+        <a class="admin-link" href="admin.html">⚙️ Admin</a>
       </div>
 
-      <!-- ตาราง Leaderboard Top 10 -->
-      <div class="card">
-        <div class="card-title">
-          <span>🏆 Leaderboard (Top 10)</span>
-          <span style="font-size: 0.7rem; color: var(--text-muted);">Score / ชนะ / Headshot</span>
-        </div>
-        <table class="leaderboard-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>ผู้เล่น</th>
-              <th class="num">Score</th>
-              <th class="num">ชนะ</th>
-              <th class="num">HS</th>
-            </tr>
-          </thead>
-          <tbody id="leaderboard-body">
-            <tr>
-              <td colspan="5" style="text-align:center; color: var(--text-muted); padding: 12px;">กำลังโหลดข้อมูล...</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <a class="admin-link" href="admin.html">⚙️ เปิดหน้าแดชบอร์ดควบคุม (Admin Dashboard)</a>
-  </section>
-
-  <!-- =======================================================================
-       หน้าจอเล่นเกมแนวนอน (AR Camera FPS View)
-       ======================================================================= -->
-  <section id="game-screen" class="hidden">
-    <!-- แจ้งเตือนให้หมุนมือถือเป็นแนวนอนเมื่อถือแนวตั้ง -->
-    <div id="rotate-overlay">
-      <div class="rotate-icon">📱</div>
-      <h2 style="font-size:1.3rem;">กรุณาหมุนมือถือเป็นแนวนอน</h2>
-      <p style="font-size:0.85rem; color:#94a3b8;">เกม AR Camera Duel ออกแบบให้เล็งยิงด้วยกล้องหลังในแนวนอน (Landscape)</p>
-      <button id="btn-ignore-portrait" class="icon-btn" style="margin-top:8px; padding:8px 16px;">เล่นต่อในหน้าจอนี้</button>
-    </div>
-
-    <!-- กล้องหลังของตัวเราเองเต็มจอ + Canvas วาดกรอบ Hitbox หัว/ลำตัวศัตรู -->
-    <div id="ar-camera-stage">
-      <video id="ar-video" autoplay playsinline webkit-playsinline muted></video>
-      <canvas id="ar-hitbox-canvas"></canvas>
-    </div>
-
-    <!-- กริดวิดีโอสำหรับโหมดคนดู (ซ่อนไว้เวลาเป็นผู้เล่น) -->
-    <div id="spectator-video-grid" class="hidden"></div>
-
-    <!-- HUD ด้านบนแบบแนวนอน: ทีม BLUE | รหัสห้อง+Score+ปุ่ม | ทีม RED -->
-    <div id="top-hud">
-      <div class="team-hp-box blue">
-        <div class="team-hp-header">
-          <span style="color:#60a5fa;">🔵 BLUE</span>
-          <span id="blue-score-label" style="color:#fbbf24;">0 pts</span>
-        </div>
-        <div id="blue-players-hp"></div>
+      <div id="config-warning" class="hidden">
+        ⚠️ ยังไม่ได้ตั้งค่า <strong>firebaseConfig</strong> ในไฟล์ <code>app.js</code>
       </div>
 
-      <div class="center-hud-box">
-        <div class="room-score-pill">
-          <span id="room-badge">ห้อง: ----</span>
-          <span class="score-highlight">⭐ <span id="my-score-val">0</span></span>
+      <div class="lobby-grid">
+        <!-- คอลัมน์ซ้าย: ตั้งชื่อ + โหมด + สร้าง/เข้าห้อง -->
+        <div class="card">
+          <div class="row-name-mode">
+            <div>
+              <label class="field-label" for="nickname-input">ชื่อเล่นของคุณ (บังคับกรอก)</label>
+              <input id="nickname-input" type="text" maxlength="14" placeholder="เช่น SniperTH" autocomplete="off" />
+            </div>
+            <div>
+              <span class="field-label">โหมดการแข่งขัน</span>
+              <div class="mode-selector">
+                <button type="button" class="mode-btn active" data-mode="1v1">⚔️ 1v1</button>
+                <button type="button" class="mode-btn" data-mode="2v2">🛡️ 2v2</button>
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-create-room" class="btn btn-create">➕ สร้างห้องใหม่ (สุ่มรหัส 4 ตัว)</button>
+
+          <div>
+            <span class="field-label">หรือใส่รหัสห้อง 4 ตัวเพื่อเข้าร่วมสู้ / เข้าชม</span>
+            <div class="join-bar">
+              <input id="room-code-input" type="text" maxlength="4" placeholder="รหัสห้อง" autocomplete="off" />
+              <button id="btn-join-room" class="btn btn-join">🎯 เข้าร่วมสู้</button>
+              <button id="btn-spectate-room" class="btn btn-spectate">👁️ คนดู</button>
+            </div>
+          </div>
+
+          <div id="lobby-error" class="lobby-error"></div>
         </div>
-        <div class="hud-mini-actions">
-          <button id="btn-fullscreen" class="icon-btn">⛶ เต็มจอ</button>
-          <button id="btn-leave-room" class="icon-btn">🚪 ออก</button>
+
+        <!-- คอลัมน์ขวา: Leaderboard Top 10 -->
+        <div class="card">
+          <div class="card-title">
+            <span>🏆 Leaderboard (Top 10)</span>
+            <span style="font-size: 0.68rem; color: var(--text-muted);">Score / ชนะ / HS</span>
+          </div>
+          <div class="leaderboard-scroll">
+            <table class="leaderboard-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>ผู้เล่น</th>
+                  <th class="num">Score</th>
+                  <th class="num">ชนะ</th>
+                  <th class="num">HS</th>
+                </tr>
+              </thead>
+              <tbody id="leaderboard-body">
+                <tr>
+                  <td colspan="5" style="text-align:center; color: var(--text-muted); padding: 12px;">กำลังโหลดข้อมูล...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         หน้าจอเล่นเกมแนวนอน (AR Camera FPS)
+         ===================================================================== -->
+    <section id="game-screen" class="hidden">
+      <div id="game-stage-inner">
+        <!-- กล้องหลังเต็มจอ + Canvas Hitbox -->
+        <div id="ar-camera-stage">
+          <video id="ar-video" autoplay playsinline webkit-playsinline muted></video>
+          <canvas id="ar-hitbox-canvas"></canvas>
+        </div>
+
+        <!-- กริดวิดีโอสำหรับคนดู (Spectator) -->
+        <div id="spectator-video-grid" class="hidden"></div>
+
+        <!-- HUD ด้านบนเรียงแนวนอนแถวเดียว -->
+        <div id="top-hud">
+          <div class="team-hp-box blue">
+            <div class="team-hp-header">
+              <span style="color:#60a5fa;">🔵 ทีมน้ำเงิน</span>
+              <span id="blue-score-label" style="color:#fbbf24;">0 pts</span>
+            </div>
+            <div id="blue-players-hp"></div>
+          </div>
+
+          <div class="center-hud-bar">
+            <span id="room-badge">ห้อง: ----</span>
+            <span class="score-pill">⭐ <span id="my-score-val">0</span></span>
+            <button id="btn-fullscreen" class="icon-btn">⛶ เต็มจอ</button>
+            <button id="btn-leave-room" class="icon-btn">🚪 ออก</button>
+          </div>
+
+          <div class="team-hp-box red">
+            <div class="team-hp-header">
+              <span style="color:#f87171;">🔴 ทีมแดง</span>
+              <span id="red-score-label" style="color:#fbbf24;">0 pts</span>
+            </div>
+            <div id="red-players-hp"></div>
+          </div>
+        </div>
+
+        <!-- แถบเลือกเป้าศัตรู (โหมด 2v2 เมื่อมีศัตรู 2 คน) -->
+        <div id="target-selector-bar" class="hidden"></div>
+
+        <!-- ป้ายรอคู่ต่อสู้ -->
+        <div id="waiting-opponent-pill" class="hidden">📡 รอคู่ต่อสู้เข้าห้อง... รหัส: <span id="waiting-code"></span></div>
+
+        <!-- แบนเนอร์แจ้งเตือนเหตุการณ์ -->
+        <div id="event-banner" class="hidden"></div>
+
+        <!-- เป้าเล็งตรงกลางจอ + เกจชาร์จพลัง -->
+        <div id="crosshair-container">
+          <svg id="charge-svg" viewBox="0 0 84 84">
+            <circle id="charge-ring-bg" cx="42" cy="42" r="36"></circle>
+            <circle id="charge-ring-progress" cx="42" cy="42" r="36"></circle>
+          </svg>
+          <div class="crosshair-dot"></div>
+        </div>
+
+        <div id="hit-feedback"></div>
+
+        <!-- กล่องพยาบาลจาก Admin Event -->
+        <div id="medkit-target" class="hidden">
+          <span style="font-size:1.4rem;">➕</span>
+          <span style="font-size:0.68rem;">+35 HP</span>
+        </div>
+
+        <!-- แชตคนดู (ล่างซ้าย เหนือปุ่มสกิล 3 ปุ่ม, ไม่เกิน 3 บรรทัด) -->
+        <div id="player-chat-overlay"></div>
+
+        <!-- ปุ่มสกิล 3 ปุ่มเรียงแนวนอน (ล่างซ้าย) -->
+        <div id="skill-bar">
+          <button id="skill-poison" class="skill-btn poison" data-skill="poison">
+            <span class="skill-icon">☠️</span>
+            <span>ติดพิษ</span>
+            <div class="skill-cd-overlay hidden"></div>
+          </button>
+          <button id="skill-stun" class="skill-btn stun" data-skill="stun">
+            <span class="skill-icon">⚡</span>
+            <span>สตั๊น</span>
+            <div class="skill-cd-overlay hidden"></div>
+          </button>
+          <button id="skill-stealth" class="skill-btn stealth" data-skill="stealth">
+            <span class="skill-icon">👻</span>
+            <span>หายตัว</span>
+            <div class="skill-cd-overlay hidden"></div>
+          </button>
+        </div>
+
+        <!-- ปุ่มยิง FIRE (ล่างขวา) -->
+        <button id="fire-btn" type="button">
+          <span>FIRE</span>
+          <small>กดแช่=ชาร์จ</small>
+        </button>
+
+        <!-- ช่องพิมพ์แชตคนดู -->
+        <div id="spectator-chat-bar" class="hidden">
+          <input id="spectator-chat-input" type="text" maxlength="80" placeholder="พิมพ์ข้อความเชียร์ผู้เล่น..." autocomplete="off" />
+          <button id="spectator-chat-send" class="btn">ส่ง</button>
         </div>
       </div>
 
-      <div class="team-hp-box red">
-        <div class="team-hp-header">
-          <span style="color:#f87171;">🔴 RED</span>
-          <span id="red-score-label" style="color:#fbbf24;">0 pts</span>
+      <!-- เอฟเฟกต์สถานะผิดปกติและหน้าจอจบเกม (อยู่ในจอแนวนอน) -->
+      <div id="poison-overlay" class="hidden"></div>
+      <div id="damage-flash"></div>
+      <div id="stun-overlay" class="hidden">
+        <div style="font-size:2.8rem;">⚡</div>
+        <div>ถูกสตั๊น!</div>
+        <div id="stun-timer" style="font-size:0.95rem; margin-top:4px;">2.5s</div>
+      </div>
+
+      <div id="gameover-modal" class="hidden">
+        <div class="modal-box">
+          <h2 id="gameover-title">🏆 จบการแข่งขัน</h2>
+          <p id="gameover-desc"></p>
+          <div class="modal-actions">
+            <button id="btn-rematch" class="btn btn-join">🔄 ยิงรอบใหม่</button>
+            <button id="btn-back-lobby" class="btn btn-create">🏠 กลับ Lobby</button>
+          </div>
         </div>
-        <div id="red-players-hp"></div>
       </div>
-    </div>
-
-    <!-- แถบเลือกเป้าศัตรู (แสดงอัตโนมัติในโหมด 2v2 เมื่อมีศัตรู 2 คน) -->
-    <div id="target-selector-bar" class="hidden"></div>
-
-    <!-- ป้ายแจ้งเตือนรอคู่ต่อสู้ -->
-    <div id="waiting-opponent-pill" class="hidden">📡 รอคู่ต่อสู้เข้าห้อง... (รหัส: <span id="waiting-code"></span>)</div>
-
-    <!-- แบนเนอร์แจ้งเตือนเหตุการณ์สด / สกิล -->
-    <div id="event-banner" class="hidden"></div>
-
-    <!-- เป้าเล็งตรงกลางจอ + วงแหวนชาร์จพลัง -->
-    <div id="crosshair-container">
-      <svg id="charge-svg" viewBox="0 0 84 84">
-        <circle id="charge-ring-bg" cx="42" cy="42" r="36"></circle>
-        <circle id="charge-ring-progress" cx="42" cy="42" r="36"></circle>
-      </svg>
-      <div class="crosshair-dot"></div>
-    </div>
-
-    <!-- ข้อความแจ้งผลการยิง -->
-    <div id="hit-feedback"></div>
-
-    <!-- กล่องพยาบาลกลางจอจาก Admin Live Event -->
-    <div id="medkit-target" class="hidden">
-      <span style="font-size:1.5rem;">➕</span>
-      <span style="font-size:0.7rem;">+35 HP</span>
-    </div>
-
-    <!-- กล่องแชตคนดู (มุมล่างซ้าย เหนือปุ่มสกิล 3 ปุ่ม, ไม่เกิน 3 บรรทัด) -->
-    <div id="player-chat-overlay"></div>
-
-    <!-- ปุ่มสกิลพิเศษ 3 ปุ่ม (มุมล่างซ้าย) -->
-    <div id="skill-bar">
-      <button id="skill-poison" class="skill-btn poison" data-skill="poison">
-        <span class="skill-icon">☠️</span>
-        <span>ติดพิษ</span>
-        <div class="skill-cd-overlay hidden"></div>
-      </button>
-      <button id="skill-stun" class="skill-btn stun" data-skill="stun">
-        <span class="skill-icon">⚡</span>
-        <span>สตั๊น</span>
-        <div class="skill-cd-overlay hidden"></div>
-      </button>
-      <button id="skill-stealth" class="skill-btn stealth" data-skill="stealth">
-        <span class="skill-icon">👻</span>
-        <span>หายตัว</span>
-        <div class="skill-cd-overlay hidden"></div>
-      </button>
-    </div>
-
-    <!-- ปุ่มยิง FIRE ขนาดใหญ่ (มุมล่างขวา) -->
-    <button id="fire-btn" type="button">
-      <span>FIRE</span>
-      <small>กดแช่=ชาร์จ</small>
-    </button>
-
-    <!-- ช่องแชตคนดู (Spectator) -->
-    <div id="spectator-chat-bar" class="hidden">
-      <input id="spectator-chat-input" type="text" maxlength="80" placeholder="พิมพ์ข้อความเชียร์ผู้เล่น..." autocomplete="off" />
-      <button id="spectator-chat-send" class="btn">ส่ง</button>
-    </div>
-  </section>
-
-  <!-- เอฟเฟกต์สถานะผิดปกติ -->
-  <div id="poison-overlay" class="hidden"></div>
-  <div id="damage-flash"></div>
-  <div id="stun-overlay" class="hidden">
-    <div style="font-size:3rem;">⚡</div>
-    <div>ถูกสตั๊น!</div>
-    <div id="stun-timer" style="font-size:1rem; margin-top:6px;">2.5s</div>
-  </div>
-
-  <!-- หน้าต่างสรุปผลเมื่อจบเกม -->
-  <div id="gameover-modal" class="hidden">
-    <div class="modal-box">
-      <h2 id="gameover-title">🏆 จบการแข่งขัน</h2>
-      <p id="gameover-desc"></p>
-      <div class="modal-actions">
-        <button id="btn-rematch" class="btn btn-join">🔄 ยิงรอบใหม่</button>
-        <button id="btn-back-lobby" class="btn btn-create">🏠 Lobby</button>
-      </div>
-    </div>
+    </section>
   </div>
 
   <script src="app.js"></script>

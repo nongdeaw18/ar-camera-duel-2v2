@@ -150,7 +150,7 @@ const dom = {
   btnJoinRoom: document.getElementById("btn-join-room"),
   btnSpectateRoom: document.getElementById("btn-spectate-room"),
 
-  btnIgnorePortrait: document.getElementById("btn-ignore-portrait"),
+  gameStageInner: document.getElementById("game-stage-inner"),
   arCameraStage: document.getElementById("ar-camera-stage"),
   arVideo: document.getElementById("ar-video"),
   arHitboxCanvas: document.getElementById("ar-hitbox-canvas"),
@@ -223,10 +223,6 @@ function initApp() {
   dom.btnCreateRoom.addEventListener("click", handleCreateRoom);
   dom.btnJoinRoom.addEventListener("click", handleJoinRoom);
   dom.btnSpectateRoom.addEventListener("click", handleSpectateRoom);
-
-  dom.btnIgnorePortrait.addEventListener("click", () => {
-    dom.gameScreen.classList.add("ignore-portrait");
-  });
 
   dom.btnFullscreen.addEventListener("click", requestLandscapeFullscreen);
   dom.btnLeaveRoom.addEventListener("click", () => leaveRoom(false));
@@ -479,7 +475,6 @@ async function enterGameArena({ roomCode, roomMode, role, team, nickname, starti
 
   dom.lobbyScreen.classList.add("hidden");
   dom.gameScreen.classList.remove("hidden");
-  dom.gameScreen.classList.remove("ignore-portrait");
   dom.gameoverModal.classList.add("hidden");
   dom.playerChatOverlay.innerHTML = "";
   dom.spectatorVideoGrid.innerHTML = "";
@@ -695,7 +690,7 @@ function renderHpAndScores(playersMap) {
         return `
           <div class="player-hp-item">
             <div class="player-hp-meta">
-              <span>${escapeHtml(p.name)}${meTag}${deadTag}</span>
+              <span class="player-name-ellipsis">${escapeHtml(p.name)}${meTag}${deadTag}</span>
               <span>${hp}/${maxHp}</span>
             </div>
             <div class="hp-bar-track">
@@ -906,11 +901,14 @@ async function aiDetectionLoop() {
 
 function onFaceDetectionResults(results) {
   const canvas = dom.arHitboxCanvas;
-  const rect = dom.arCameraStage.getBoundingClientRect();
+  // ใช้ clientWidth / clientHeight เพื่อให้ขนาด Canvas แม่นยำทั้งตอนแนวนอนจริงและตอน CSS หมุน 90 องศา
+  const cw = dom.arCameraStage.clientWidth || window.innerWidth;
+  const ch = dom.arCameraStage.clientHeight || window.innerHeight;
+  const rect = { width: cw, height: ch };
 
-  if (canvas.width !== Math.round(rect.width) || canvas.height !== Math.round(rect.height)) {
-    canvas.width = Math.round(rect.width);
-    canvas.height = Math.round(rect.height);
+  if (canvas.width !== Math.round(cw) || canvas.height !== Math.round(ch)) {
+    canvas.width = Math.round(cw);
+    canvas.height = Math.round(ch);
   }
 
   const ctx = canvas.getContext("2d");
@@ -1071,27 +1069,21 @@ function executeShot(isChargedShot) {
     db.ref(`rooms/${state.roomCode}/players/${state.playerId}/stealthUntil`).set(0);
   }
 
-  // พิกัดเป้าเล็งตรงกลางจอ
-  const rect = dom.arCameraStage.getBoundingClientRect();
-  const cx = rect.width / 2;
-  const cy = rect.height / 2;
+  // พิกัดเป้าเล็งตรงกลางจอ (อ้างอิงพิกัดภายในของหน้าจอแนวนอน)
+  const cx = (dom.arCameraStage.clientWidth || window.innerWidth) / 2;
+  const cy = (dom.arCameraStage.clientHeight || window.innerHeight) / 2;
 
-  // 1) ตรวจกล่องพยาบาลจาก Admin Event
+  // 1) ตรวจกล่องพยาบาลกลางจอจาก Admin Event (กล่องอยู่ตรงกลางเป้าพอดี)
   if (state.medkitActive && !dom.medkitTarget.classList.contains("hidden")) {
-    const mRect = dom.medkitTarget.getBoundingClientRect();
-    const screenCx = window.innerWidth / 2;
-    const screenCy = window.innerHeight / 2;
-    if (screenCx >= mRect.left && screenCx <= mRect.right && screenCy >= mRect.top && screenCy <= mRect.bottom) {
-      state.medkitActive = false;
-      dom.medkitTarget.classList.add("hidden");
-      db.ref(`rooms/${state.roomCode}/players/${state.playerId}`).transaction((player) => {
-        if (!player || player.hp <= 0) return player;
-        player.hp = Math.min(player.maxHp || 100, player.hp + 35);
-        return player;
-      });
-      showHitFeedback("➕ +35 HP!", "#22c55e");
-      return;
-    }
+    state.medkitActive = false;
+    dom.medkitTarget.classList.add("hidden");
+    db.ref(`rooms/${state.roomCode}/players/${state.playerId}`).transaction((player) => {
+      if (!player || player.hp <= 0) return player;
+      player.hp = Math.min(player.maxHp || 100, player.hp + 35);
+      return player;
+    });
+    showHitFeedback("➕ +35 HP!", "#22c55e");
+    return;
   }
 
   // 2) ตรวจว่ามีศัตรูอยู่ในห้องพร้อมให้ยิงหรือยัง
@@ -1310,11 +1302,11 @@ function listenAdminLiveEvents() {
         dom.medkitTarget.classList.add("hidden");
       }, 10000);
     } else if (ev.type === "flip" && state.role === "player") {
-      dom.gameScreen.classList.add("flipped");
+      dom.gameStageInner.classList.add("flipped");
       showEventBanner("🙃 หน้าจอกลับด้าน 10 วินาที!", 3000);
       clearTimeout(state.flipTimeoutId);
       state.flipTimeoutId = setTimeout(() => {
-        dom.gameScreen.classList.remove("flipped");
+        dom.gameStageInner.classList.remove("flipped");
       }, 10000);
     } else if (ev.type === "suddenDeath") {
       showEventBanner("💀 SUDDEN DEATH! เลือดทุกคนเหลือ 1 HP!", 4000);
@@ -1453,7 +1445,7 @@ function leaveRoom(roomAlreadyDeleted) {
     document.exitFullscreen().catch(() => {});
   }
 
-  dom.gameScreen.classList.remove("flipped");
+  dom.gameStageInner.classList.remove("flipped");
   dom.poisonOverlay.classList.add("hidden");
   dom.stunOverlay.classList.add("hidden");
   dom.medkitTarget.classList.add("hidden");
