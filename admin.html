@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard - AR Camera Duel 2v2</title>
+
+  <!-- Firebase SDK v10 Compat สำหรับควบคุม Realtime Database -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <style>
+    /* =========================================================================
+       สไตล์หน้าแดชบอร์ดผู้ดูแลระบบ (Responsive รองรับทั้งมือถือและคอมพิวเตอร์)
+       ========================================================================= */
+    :root {
+      --bg: #0a0e17;
+      --card: #111827;
+      --border: rgba(148, 163, 184, 0.2);
+      --blue: #3b82f6;
+      --red: #ef4444;
+      --green: #22c55e;
+      --gold: #f59e0b;
+      --purple: #a855f7;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+      padding: 18px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    header h1 {
+      font-size: 1.45rem;
+      font-weight: 900;
+    }
+
+    .back-link {
+      color: #60a5fa;
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .warning-box {
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.6);
+      color: #fde68a;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 0.88rem;
+      display: none;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    .card h2 {
+      font-size: 1.05rem;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .hp-options {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .hp-btn {
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--muted);
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .hp-btn.active {
+      background: var(--blue);
+      border-color: #93c5fd;
+      color: #fff;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0f172a;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .toggle-row span {
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+
+    .toggle-row small {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .switch {
+      width: 50px;
+      height: 28px;
+      position: relative;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #334155;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      left: 3px;
+      top: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+
+    .switch input:checked + .slider {
+      background: var(--red);
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(22px);
+    }
+
+    /* ปุ่มเหตุการณ์ป่วนเกม (Live Events) */
+    .events-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn {
+      padding: 12px 14px;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.92rem;
+      font-weight: 800;
+      color: #fff;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-medkit { background: linear-gradient(135deg, #16a34a, #15803d); }
+    .btn-flip { background: linear-gradient(135deg, #9333ea, #7e22ce); }
+    .btn-sudden { background: linear-gradient(135deg, #dc2626, #991b1b); }
+    .btn-danger {
+      background: #7f1d1d;
+      border: 1px solid #ef4444;
+      justify-content: center;
+      text-align: center;
+    }
+
+    .status-toast {
+      font-size: 0.82rem;
+      color: #4ade80;
+      min-height: 20px;
+      margin-top: 8px;
+    }
+
+    /* รายการห้องที่กำลังแข่งขัน */
+    .rooms-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .room-item {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .room-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .room-code-tag {
+      font-size: 1.05rem;
+      font-weight: 900;
+      color: #60a5fa;
+      letter-spacing: 1px;
+    }
+
+    .room-teams {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .team-col {
+      background: rgba(255, 255, 255, 0.03);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
+
+    .team-col.blue { border-left: 3px solid var(--blue); }
+    .team-col.red { border-left: 3px solid var(--red); }
+
+    .btn-close-room {
+      background: #dc2626;
+      color: #fff;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🎛️ Admin Dashboard — AR Camera Duel 2v2</h1>
+      <a class="back-link" href="index.html">← กลับหน้าเกม (Lobby)</a>
+    </header>
+
+    <div id="admin-config-warning" class="warning-box">
+      ⚠️ กรุณาใส่ค่า <strong>firebaseConfig</strong> ในไฟล์ <code>admin.html</code> ให้ตรงกับ <code>app.js</code> เพื่อเชื่อมต่อระบบเรียลไทม์
+    </div>
+
+    <div class="grid-2">
+      <!-- การ์ด 1: ตั้งค่ากติกาเกม -->
+      <section class="card">
+        <h2>⚙️ ตั้งค่ากติกาเกม</h2>
+        <div style="font-size: 0.85rem; color: var(--muted); margin-bottom: 8px;">ค่าเลือดเริ่มต้น (Starting HP)</div>
+        <div class="hp-options">
+          <button class="hp-btn" data-hp="100">100 HP</button>
+          <button class="hp-btn" data-hp="200">200 HP</button>
+          <button class="hp-btn" data-hp="500">500 HP</button>
+        </div>
+
+        <div class="toggle-row">
+          <div>
+            <span>💀 โหมด One-Shot Headshot</span>
+            <small>เปิด: ยิงหัวน็อกทันที | ปิด: ยิงหัวแรง 2.5 เท่า</small>
+          </div>
+          <label class="switch">
+            <input id="toggle-oneshot" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div id="settings-toast" class="status-toast"></div>
+      </section>
+
+      <!-- การ์ด 2: ส่งเหตุการณ์ป่วนเกมแบบเรียลไทม์ (Live Events) -->
+      <section class="card">
+        <h2>⚡ ส่งเหตุการณ์ป่วนเกม (Live Events)</h2>
+        <div class="events-stack">
+          <button id="btn-event-medkit" class="btn btn-medkit">
+            <span>➕ เสกกล่องพยาบาลกลางจอ (+35 HP เมื่อยิงโดน)</span>
+            <span>ส่ง</span>
+          </button>
+          <button id="btn-event-flip" class="btn btn-flip">
+            <span>🙃 กลับด้านหน้าจอผู้เล่น 10 วินาที</span>
+            <span>ส่ง</span>
+          </button>
+          <button id="btn-event-sudden" class="btn btn-sudden">
+            <span>💀 Sudden Death (ปรับเลือดทุกคนเหลือ 1 HP)</span>
+            <span>ส่ง</span>
+          </button>
+        </div>
+        <div id="event-toast" class="status-toast"></div>
+      </section>
+    </div>
+
+    <!-- การ์ด 3: รายการห้องที่กำลังแข่งขันแบบเรียลไทม์ -->
+    <section class="card">
+      <h2>
+        <span>🎮 ห้องที่กำลังแข่งขันแบบเรียลไทม์</span>
+        <span id="room-count-badge" style="font-size: 0.85rem; color: var(--muted);">0 ห้อง</span>
+      </h2>
+      <div id="rooms-list" class="rooms-list">
+        <div style="color: var(--muted); font-size: 0.9rem;">กำลังโหลดรายการห้อง...</div>
+      </div>
+    </section>
+
+    <!-- การ์ด 4: จัดการ Leaderboard -->
+    <section class="card">
+      <h2>🏆 จัดการตารางคะแนน (Leaderboard)</h2>
+      <button id="btn-clear-leaderboard" class="btn btn-danger" style="width: 100%;">
+        🗑️ ล้างคะแนน Leaderboard ทั้งหมด
+      </button>
+      <div id="lb-toast" class="status-toast"></div>
+    </section>
+  </div>
+
+  <script>
+    /* ========================================================================
+       ตั้งค่า Firebase Realtime Database (ใส่ค่าชุดเดียวกับไฟล์ app.js)
+       ======================================================================== */
+    const firebaseConfig = {
+      apiKey: "AIzaSyB9RJ-ng9__Ra3z6dL_j23L4uxR88FLq8o",
+      authDomain: "ar-camera-duel.firebaseapp.com",
+      databaseURL: "https://ar-camera-duel-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "ar-camera-duel",
+      storageBucket: "ar-camera-duel.firebasestorage.app",
+      messagingSenderId: "666448085628",
+      appId: "1:666448085628:web:77a2490d22d92686e8bff9"
+    };
+
+    const isConfigured =
+      firebaseConfig.apiKey &&
+      !firebaseConfig.apiKey.includes("YOUR_") &&
+      firebaseConfig.databaseURL &&
+      !firebaseConfig.databaseURL.includes("YOUR_");
+
+    let db = null;
+    if (isConfigured) {
+      firebase.initializeApp(firebaseConfig);
+      db = firebase.database();
+    } else {
+      document.getElementById("admin-config-warning").style.display = "block";
+    }
+
+    const hpButtons = document.querySelectorAll(".hp-btn");
+    const toggleOneShot = document.getElementById("toggle-oneshot");
+    const settingsToast = document.getElementById("settings-toast");
+    const eventToast = document.getElementById("event-toast");
+    const lbToast = document.getElementById("lb-toast");
+    const roomsListEl = document.getElementById("rooms-list");
+    const roomCountBadge = document.getElementById("room-count-badge");
+
+    // ------------------------------------------------------------------------
+    // 1. ซิงก์และอัปเดตค่ากติกาเกม (/settings)
+    // ------------------------------------------------------------------------
+    function initSettingsControl() {
+      if (!db) return;
+
+      db.ref("settings").on("value", (snap) => {
+        const val = snap.val() || { startingHp: 100, oneShotHeadshot: true };
+        const currentHp = Number(val.startingHp) || 100;
+        hpButtons.forEach((btn) => {
+          btn.classList.toggle("active", Number(btn.dataset.hp) === currentHp);
+        });
+        toggleOneShot.checked = val.oneShotHeadshot !== false;
+      });
+
+      hpButtons.forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const hp = Number(btn.dataset.hp);
+          await db.ref("settings/startingHp").set(hp);
+          showToast(settingsToast, `✅ ตั้งค่าเลือดเริ่มต้นเป็น ${hp} HP แล้ว`);
+        });
+      });
+
+      toggleOneShot.addEventListener("change", async () => {
+        await db.ref("settings/oneShotHeadshot").set(toggleOneShot.checked);
+        showToast(
+          settingsToast,
+          toggleOneShot.checked
+            ? "✅ เปิดโหมด One-Shot Headshot แล้ว"
+            : "✅ ปิด One-Shot (เปลี่ยนเป็นดาเมจ 2.5 เท่า)"
+        );
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. ส่งเหตุการณ์ป่วนเกมแบบเรียลไทม์ (/liveEvent)
+    // ------------------------------------------------------------------------
+    function initLiveEventsControl() {
+      if (!db) return;
+
+      const sendEvent = async (type, label) => {
+        await db.ref("liveEvent").set({
+          id: `${type}_${Date.now()}`,
+          type,
+          ts: Date.now()
+        });
+        showToast(eventToast, `🚀 ส่งเหตุการณ์ "${label}" ไปยังผู้เล่นทุกคนแล้ว!`);
+      };
+
+      document.getElementById("btn-event-medkit").addEventListener("click", () => {
+        sendEvent("medkit", "เสกกล่องพยาบาลกลางจอ (+35 HP)");
+      });
+
+      document.getElementById("btn-event-flip").addEventListener("click", () => {
+        sendEvent("flip", "กลับด้านหน้าจอ 10 วินาที");
+      });
+
+      document.getElementById("btn-event-sudden").addEventListener("click", () => {
+        sendEvent("suddenDeath", "Sudden Death (เลือดเหลือ 1 HP)");
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. แสดงรายการห้องที่กำลังแข่งขันแบบเรียลไทม์ + ปุ่มปิดห้อง
+    // ------------------------------------------------------------------------
+    function initRoomsMonitor() {
+      if (!db) {
+        roomsListEl.innerHTML = `<div style="color:#94a3b8;">ยังไม่ได้เชื่อมต่อ Firebase</div>`;
+        return;
+      }
+
+      db.ref("rooms").on("value", (snap) => {
+        const roomsObj = snap.val() || {};
+        const rooms = Object.values(roomsObj);
+        roomCountBadge.textContent = `${rooms.length} ห้อง`;
+
+        if (rooms.length === 0) {
+          roomsListEl.innerHTML = `<div style="color:#94a3b8; font-size:0.9rem;">ยังไม่มีห้องที่กำลังแข่งขันในขณะนี้</div>`;
+          return;
+        }
+
+        roomsListEl.innerHTML = rooms
+          .map((room) => {
+            const players = Object.values(room.players || {});
+            const spectators = Object.values(room.spectators || {});
+            const blue = players.filter((p) => p.team === "blue");
+            const red = players.filter((p) => p.team === "red");
+
+            const formatTeam = (list) =>
+              list.length === 0
+                ? `<span style="color:#64748b;">(ว่าง)</span>`
+                : list
+                    .map((p) => `<div>• ${escapeHtml(p.name)} (${Math.round(p.hp || 0)}/${p.maxHp || 100} HP)</div>`)
+                    .join("");
+
+            return `
+              <div class="room-item">
+                <div class="room-top">
+                  <div>
+                    <span class="room-code-tag">ห้อง ${escapeHtml(room.code)}</span>
+                    <span style="font-size:0.8rem; color:#94a3b8; margin-left:8px;">
+                      โหมด ${(room.mode || "1v1").toUpperCase()} • ผู้เล่น ${players.length} คน • คนดู ${spectators.length} คน
+                    </span>
+                  </div>
+                  <button class="btn-close-room" onclick="closeRoom('${escapeHtml(room.code)}')">❌ ปิดห้อง</button>
+                </div>
+                <div class="room-teams">
+                  <div class="team-col blue">
+                    <div style="font-weight:800; color:#60a5fa; margin-bottom:4px;">🔵 ทีมน้ำเงิน (BLUE)</div>
+                    ${formatTeam(blue)}
+                  </div>
+                  <div class="team-col red">
+                    <div style="font-weight:800; color:#f87171; margin-bottom:4px;">🔴 ทีมแดง (RED)</div>
+                    ${formatTeam(red)}
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+      });
+    }
+
+    // ฟังก์ชันปิดห้อง (ลบข้อมูลห้องออกจาก Firebase)
+    window.closeRoom = async function (roomCode) {
+      if (!db) return;
+      if (!confirm(`ยืนยันการปิดห้อง ${roomCode} หรือไม่? ผู้เล่นทุกคนจะถูกส่งกลับหน้า Lobby`)) return;
+      await db.ref(`rooms/${roomCode}`).remove();
+    };
+
+    // ------------------------------------------------------------------------
+    // 4. ปุ่มล้างคะแนน Leaderboard
+    // ------------------------------------------------------------------------
+    document.getElementById("btn-clear-leaderboard").addEventListener("click", async () => {
+      if (!db) return;
+      if (!confirm("ยืนยันการล้างคะแนน Leaderboard ทั้งหมดหรือไม่? (ไม่สามารถกู้คืนได้)")) return;
+      await db.ref("leaderboard").remove();
+      showToast(lbToast, "🗑️ ล้างคะแนน Leaderboard เรียบร้อยแล้ว");
+    });
+
+    function showToast(el, text) {
+      el.textContent = text;
+      clearTimeout(el._t);
+      el._t = setTimeout(() => (el.textContent = ""), 3500);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // เริ่มต้นการทำงานทั้งหมด
+    initSettingsControl();
+    initLiveEventsControl();
+    initRoomsMonitor();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>AR Camera Duel 2v2</title>
+
+  <!-- Firebase SDK v10 Compat สำหรับ Realtime Database -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <!-- PeerJS v1.5.4 สำหรับส่งภาพวิดีโอกล้อง WebRTC P2P -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <!-- MediaPipe Face Detection ผ่าน CDN สำหรับตรวจจับใบหน้าแบบเรียลไทม์ -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_detection/face_detection.js" crossorigin="anonymous"></script>
+
+  <style>
+    /* =========================================================================
+       สไตล์หลักสำหรับมือถือ (Mobile-First) รองรับ iOS Safari และ Android Chrome
+       ========================================================================= */
+    :root {
+      --bg-dark: #0a0e17;
+      --panel-bg: rgba(16, 24, 40, 0.88);
+      --blue-team: #3b82f6;
+      --blue-glow: rgba(59, 130, 246, 0.5);
+      --red-team: #ef4444;
+      --red-glow: rgba(239, 68, 68, 0.5);
+      --gold: #f59e0b;
+      --green: #22c55e;
+      --purple: #a855f7;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* =========================================================================
+       หน้า Lobby (หน้าจอเริ่มต้น)
+       ========================================================================= */
+    #lobby-screen {
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)) 16px;
+      background: radial-gradient(circle at top, #172554 0%, #0a0e17 65%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-header {
+      text-align: center;
+      margin-top: 6px;
+    }
+
+    .brand-header h1 {
+      font-size: 1.75rem;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      background: linear-gradient(90deg, #60a5fa, #f8fafc, #f87171);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-header p {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    /* แถบแจ้งเตือนกรณียังไม่ได้ตั้งค่า Firebase */
+    #config-warning {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.6);
+      color: #fde68a;
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      line-height: 1.4;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--panel-bg);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 16px;
+      padding: 14px;
+      backdrop-filter: blur(10px);
+    }
+
+    .card-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .input-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .input-group label {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(15, 23, 42, 0.9);
+      color: #fff;
+      font-size: 1rem;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--blue-team);
+      box-shadow: 0 0 0 2px var(--blue-glow);
+    }
+
+    /* ตัวเลือกโหมด 1v1 / 2v2 */
+    .mode-selector {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .mode-btn {
+      padding: 10px 8px;
+      border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(15, 23, 42, 0.7);
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .mode-btn.active {
+      background: linear-gradient(135deg, rgba(59, 130, 246, 0.35), rgba(239, 68, 68, 0.35));
+      border-color: #60a5fa;
+      color: #fff;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: #fff;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-create {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      margin-bottom: 10px;
+    }
+
+    .join-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .join-row input {
+      flex: 1;
+      text-transform: uppercase;
+      letter-spacing: 3px;
+      text-align: center;
+      font-weight: 800;
+    }
+
+    .join-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .btn-join {
+      background: linear-gradient(135deg, #dc2626, #b91c1c);
+    }
+
+    .btn-spectate {
+      background: linear-gradient(135deg, #475569, #334155);
+    }
+
+    .lobby-error {
+      color: #fca5a5;
+      font-size: 0.82rem;
+      margin-top: 8px;
+      min-height: 18px;
+      text-align: center;
+    }
+
+    /* ตาราง Leaderboard Top 10 */
+    .leaderboard-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    .leaderboard-table th,
+    .leaderboard-table td {
+      padding: 7px 6px;
+      text-align: left;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    .leaderboard-table th {
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 0.75rem;
+    }
+
+    .leaderboard-table td.num,
+    .leaderboard-table th.num {
+      text-align: right;
+    }
+
+    .rank-1 { color: #fbbf24; font-weight: 800; }
+    .rank-2 { color: #e2e8f0; font-weight: 800; }
+    .rank-3 { color: #fb923c; font-weight: 800; }
+
+    .admin-link {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      text-decoration: none;
+      margin-top: 4px;
+    }
+
+    /* =========================================================================
+       หน้าจอเล่นเกม (Game Arena)
+       ========================================================================= */
+    #game-screen {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+      transition: transform 0.5s ease;
+    }
+
+    /* เอฟเฟกต์กลับด้านหน้าจอจาก Admin Event */
+    #game-screen.flipped {
+      transform: rotate(180deg);
+    }
+
+    /* พื้นที่วิดีโอศัตรู / ผู้เล่น */
+    #video-grid {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: grid;
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr;
+      background: #05070d;
+    }
+
+    /* โหมด 2v2 สำหรับผู้เล่น: แบ่งหน้าจอศัตรู 2 ช่อง ซ้าย-ขวา */
+    #video-grid.grid-2-cols {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr;
+    }
+
+    /* โหมด Spectator 2v2: แสดงผู้เล่น 4 ช่องแบบ 2x2 */
+    #video-grid.grid-2x2 {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+
+    .video-slot {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: #0b1120;
+    }
+
+    .video-slot.team-blue {
+      box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.7);
+    }
+
+    .video-slot.team-red {
+      box-shadow: inset 0 0 0 2px rgba(239, 68, 68, 0.7);
+    }
+
+    .video-slot video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: opacity 0.25s ease;
+    }
+
+    /* เมื่อศัตรูใช้สกิลหายตัว (Stealth) */
+    .video-slot.stealthed video {
+      opacity: 0.12 !important;
+    }
+
+    .video-slot canvas.hitbox-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .slot-label {
+      position: absolute;
+      bottom: 8px;
+      left: 8px;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 3px 8px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .slot-waiting {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      text-align: center;
+      padding: 16px;
+      pointer-events: none;
+    }
+
+    /* กล้องตัวเองแบบ PiP มุมขวาบน */
+    #self-pip-wrapper {
+      position: absolute;
+      top: calc(max(10px, env(safe-area-inset-top)) + 74px);
+      right: 10px;
+      width: 84px;
+      height: 112px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      background: #000;
+      z-index: 15;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    }
+
+    #self-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    #self-pip-wrapper.back-cam #self-video {
+      transform: none;
+    }
+
+    #self-pip-wrapper.stealthed {
+      opacity: 0.35;
+      border-color: var(--purple);
+    }
+
+    /* =========================================================================
+       HUD ด้านบน: แถบเลือดทีม BLUE vs RED + ข้อมูลห้อง + ปุ่มควบคุม
+       ========================================================================= */
+    #top-hud {
+      position: absolute;
+      top: max(8px, env(safe-area-inset-top));
+      left: 8px;
+      right: 8px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    .top-bar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .room-badge {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 1px;
+    }
+
+    .top-controls {
+      display: flex;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #fff;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .hp-teams-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .team-hp-box {
+      background: rgba(15, 23, 42, 0.75);
+      border-radius: 10px;
+      padding: 5px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .team-hp-box.blue {
+      border-left: 4px solid var(--blue-team);
+    }
+
+    .team-hp-box.red {
+      border-right: 4px solid var(--red-team);
+    }
+
+    .team-hp-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+
+    .player-hp-item {
+      margin-bottom: 3px;
+    }
+
+    .player-hp-item:last-child {
+      margin-bottom: 0;
+    }
+
+    .player-hp-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.68rem;
+      color: #e2e8f0;
+      margin-bottom: 2px;
+    }
+
+    .hp-bar-track {
+      width: 100%;
+      height: 7px;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .hp-bar-fill {
+      height: 100%;
+      width: 100%;
+      transition: width 0.2s ease;
+      border-radius: 999px;
+    }
+
+    .hp-bar-fill.blue {
+      background: linear-gradient(90deg, #2563eb, #60a5fa);
+    }
+
+    .hp-bar-fill.red {
+      background: linear-gradient(90deg, #ef4444, #f87171);
+    }
+
+    /* แบนเนอร์แจ้งเตือนเหตุการณ์พิเศษ / สกิล */
+    #event-banner {
+      position: absolute;
+      top: calc(max(10px, env(safe-area-inset-top)) + 112px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      background: rgba(245, 158, 11, 0.92);
+      color: #111827;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 900;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    }
+
+    /* =========================================================================
+       เป้าเล็ง (Crosshair) และวงแหวนชาร์จพลังตรงกลางจอ
+       ========================================================================= */
+    #crosshair-container {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 84px;
+      height: 84px;
+      pointer-events: none;
+      z-index: 18;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #charge-svg {
+      position: absolute;
+      width: 84px;
+      height: 84px;
+      transform: rotate(-90deg);
+    }
+
+    #charge-ring-bg {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.2);
+      stroke-width: 4;
+    }
+
+    #charge-ring-progress {
+      fill: none;
+      stroke: #38bdf8;
+      stroke-width: 5;
+      stroke-linecap: round;
+      stroke-dasharray: 226.19;
+      stroke-dashoffset: 226.19;
+      transition: stroke 0.15s;
+    }
+
+    #charge-ring-progress.charged {
+      stroke: #fbbf24;
+    }
+
+    .crosshair-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #ff2e4c;
+      box-shadow: 0 0 8px #ff2e4c;
+      position: relative;
+    }
+
+    .crosshair-dot::before,
+    .crosshair-dot::after {
+      content: "";
+      position: absolute;
+      background: rgba(255, 255, 255, 0.85);
+    }
+
+    .crosshair-dot::before {
+      width: 24px;
+      height: 2px;
+      left: -8px;
+      top: 3px;
+    }
+
+    .crosshair-dot::after {
+      width: 2px;
+      height: 24px;
+      top: -8px;
+      left: 3px;
+    }
+
+    /* แสดงข้อความดาเมจ / Headshot / Miss เด้งกลางจอ */
+    #hit-feedback {
+      position: absolute;
+      top: 42%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 1.4rem;
+      font-weight: 900;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+      pointer-events: none;
+      z-index: 26;
+      opacity: 0;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+
+    #hit-feedback.show {
+      opacity: 1;
+      transform: translate(-50%, -70%);
+    }
+
+    /* กล่องพยาบาลจาก Admin Live Event */
+    #medkit-target {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 78px;
+      height: 78px;
+      border-radius: 16px;
+      background: rgba(34, 197, 94, 0.92);
+      border: 3px solid #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      color: #fff;
+      box-shadow: 0 0 24px rgba(34, 197, 94, 0.8);
+      z-index: 16;
+      pointer-events: none;
+      animation: pulseMedkit 1s infinite alternate;
+    }
+
+    @keyframes pulseMedkit {
+      from { transform: translate(-50%, -50%) scale(0.95); }
+      to { transform: translate(-50%, -50%) scale(1.08); }
+    }
+
+    /* =========================================================================
+       กล่องข้อความแชตคนดูบนหน้าจอผู้เล่น
+       วางมุมล่างซ้าย เหนือปุ่มสกิล 3 ปุ่ม, โปร่งแสง, pointer-events: none,
+       ไม่เกิน 3 บรรทัด, ตัดท้ายด้วย ..., จางหายใน 5 วินาที
+       ========================================================================= */
+    #player-chat-overlay {
+      position: absolute;
+      left: 12px;
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 82px);
+      width: min(62vw, 250px);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: none;
+      z-index: 22;
+    }
+
+    .chat-toast {
+      background: rgba(0, 0, 0, 0.45);
+      color: #f8fafc;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 0.76rem;
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+      transition: opacity 0.4s ease;
+    }
+
+    .chat-toast .chat-name {
+      color: #38bdf8;
+      font-weight: 700;
+      margin-right: 4px;
+    }
+
+    .chat-toast.fade-out {
+      opacity: 0;
+    }
+
+    /* =========================================================================
+       ปุ่มสกิลพิเศษ 3 ปุ่ม (มุมล่างซ้าย) และปุ่มยิง FIRE (มุมล่างขวา)
+       ========================================================================= */
+    #skill-bar {
+      position: absolute;
+      left: 12px;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      display: flex;
+      gap: 8px;
+      z-index: 24;
+    }
+
+    .skill-btn {
+      position: relative;
+      width: 58px;
+      height: 58px;
+      border-radius: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      background: rgba(15, 23, 42, 0.82);
+      color: #fff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.65rem;
+      font-weight: 800;
+      cursor: pointer;
+      touch-action: none;
+      overflow: hidden;
+    }
+
+    .skill-btn .skill-icon {
+      font-size: 1.25rem;
+      line-height: 1;
+      margin-bottom: 2px;
+    }
+
+    .skill-btn.poison { border-color: #22c55e; }
+    .skill-btn.stun { border-color: #eab308; }
+    .skill-btn.stealth { border-color: #a855f7; }
+
+    .skill-btn.armed {
+      box-shadow: 0 0 14px #fff;
+      transform: scale(1.06);
+    }
+
+    .skill-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .skill-cd-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      font-weight: 900;
+      color: #fbbf24;
+    }
+
+    /* ปุ่มยิง FIRE มุมล่างขวา */
+    #fire-btn {
+      position: absolute;
+      right: 16px;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      width: 86px;
+      height: 86px;
+      border-radius: 50%;
+      border: 3px solid rgba(255, 255, 255, 0.85);
+      background: radial-gradient(circle at 30% 30%, #ff5757, #b91c1c);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 900;
+      letter-spacing: 1px;
+      box-shadow: 0 6px 20px rgba(239, 68, 68, 0.6);
+      z-index: 24;
+      cursor: pointer;
+      touch-action: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #fire-btn small {
+      font-size: 0.6rem;
+      font-weight: 600;
+      opacity: 0.9;
+    }
+
+    #fire-btn.charging {
+      transform: scale(0.94);
+      background: radial-gradient(circle at 30% 30%, #fbbf24, #d97706);
+      box-shadow: 0 0 26px rgba(251, 191, 36, 0.9);
+    }
+
+    /* =========================================================================
+       ช่องพิมพ์แชตสำหรับโหมดคนดู (Spectator) ด้านล่างจอ
+       ========================================================================= */
+    #spectator-chat-bar {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      display: flex;
+      gap: 8px;
+      z-index: 25;
+      background: rgba(15, 23, 42, 0.88);
+      padding: 8px;
+      border-radius: 14px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+    }
+
+    #spectator-chat-input {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+    }
+
+    #spectator-chat-send {
+      width: auto;
+      padding: 0 16px;
+      background: #2563eb;
+      border-radius: 10px;
+      font-size: 0.88rem;
+    }
+
+    /* =========================================================================
+       เอฟเฟกต์สถานะผิดปกติ: ติดพิษ (ขอบเขียว), สตั๊น (จอขาวโพลน + บล็อกปุ่ม), โดนยิง
+       ========================================================================= */
+    #poison-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 30;
+      box-shadow: inset 0 0 48px 14px rgba(34, 197, 94, 0.85);
+      animation: poisonPulse 0.8s infinite alternate;
+    }
+
+    @keyframes poisonPulse {
+      from { opacity: 0.55; }
+      to { opacity: 1; }
+    }
+
+    #stun-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.94);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: #0f172a;
+      font-size: 1.5rem;
+      font-weight: 900;
+      pointer-events: auto; /* บล็อกการกดปุ่มทั้งหมด */
+    }
+
+    #damage-flash {
+      position: fixed;
+      inset: 0;
+      background: rgba(239, 68, 68, 0.45);
+      pointer-events: none;
+      z-index: 29;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    #damage-flash.show {
+      opacity: 1;
+    }
+
+    /* หน้าจอสรุปผลเมื่อจบเกม */
+    #gameover-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.86);
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 340px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 18px;
+      padding: 22px 18px;
+      text-align: center;
+    }
+
+    .modal-box h2 {
+      font-size: 1.5rem;
+      margin-bottom: 8px;
+    }
+
+    .modal-box p {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+    }
+  </style>
+</head>
+<body>
+  <!-- =======================================================================
+       หน้า Lobby: กรอกชื่อ, เลือกโหมด 1v1 / 2v2, สร้างห้อง, เข้าร่วม, คนดู, Leaderboard
+       ======================================================================= -->
+  <section id="lobby-screen">
+    <div class="brand-header">
+      <h1>AR CAMERA DUEL 2v2</h1>
+      <p>ดวลปืนผ่านกล้องมือถือแบบเรียลไทม์ • WebRTC + MediaPipe AI</p>
+    </div>
+
+    <!-- แจ้งเตือนหากยังไม่ได้ใส่ค่า firebaseConfig ใน app.js -->
+    <div id="config-warning" class="hidden">
+      ⚠️ ยังไม่ได้ตั้งค่า <strong>firebaseConfig</strong> ในไฟล์ <code>app.js</code> กรุณาใส่ค่าจาก Firebase Console ก่อนเริ่มเล่น
+    </div>
+
+    <div class="card">
+      <div class="input-group">
+        <label for="nickname-input">ชื่อเล่นของคุณ (บังคับกรอก)</label>
+        <input id="nickname-input" type="text" maxlength="14" placeholder="เช่น SniperTH" autocomplete="off" />
+      </div>
+
+      <div class="card-title">เลือกโหมดการแข่งขัน (สำหรับการสร้างห้อง)</div>
+      <div class="mode-selector">
+        <button type="button" class="mode-btn active" data-mode="1v1">⚔️ 1 vs 1<br><small>สูงสุด 2 คน</small></button>
+        <button type="button" class="mode-btn" data-mode="2v2">🛡️ 2 vs 2<br><small>BLUE vs RED (4 คน)</small></button>
+      </div>
+
+      <button id="btn-create-room" class="btn btn-create">➕ สร้างห้องใหม่ (สุ่มรหัส 4 ตัว)</button>
+
+      <div class="join-row">
+        <input id="room-code-input" type="text" maxlength="4" placeholder="รหัสห้อง 4 ตัว" autocomplete="off" />
+      </div>
+
+      <div class="join-actions">
+        <button id="btn-join-room" class="btn btn-join">🎯 เข้าร่วมสู้</button>
+        <button id="btn-spectate-room" class="btn btn-spectate">👁️ เข้าชม (คนดู)</button>
+      </div>
+
+      <div id="lobby-error" class="lobby-error"></div>
+    </div>
+
+    <!-- ตาราง Leaderboard Top 10 -->
+    <div class="card">
+      <div class="card-title">
+        <span>🏆 Leaderboard (Top 10)</span>
+        <span style="font-size: 0.72rem; color: var(--text-muted);">เรียงตาม ชนะ / Headshot</span>
+      </div>
+      <table class="leaderboard-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>ผู้เล่น</th>
+            <th class="num">ชนะ</th>
+            <th class="num">Headshot</th>
+          </tr>
+        </thead>
+        <tbody id="leaderboard-body">
+          <tr>
+            <td colspan="4" style="text-align:center; color: var(--text-muted); padding: 14px;">กำลังโหลดข้อมูล...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <a class="admin-link" href="admin.html">⚙️ เปิดหน้าแดชบอร์ดควบคุม (Admin Dashboard)</a>
+  </section>
+
+  <!-- =======================================================================
+       หน้าจอเล่นเกม (Game Arena)
+       ======================================================================= -->
+  <section id="game-screen" class="hidden">
+    <!-- พื้นที่แสดงวิดีโอศัตรู (หรือผู้เล่นทุกคนในโหมดคนดู) -->
+    <div id="video-grid"></div>
+
+    <!-- กล้องตัวเองแบบ PiP (มี autoplay playsinline muted สำหรับ iOS Safari) -->
+    <div id="self-pip-wrapper" class="hidden">
+      <video id="self-video" autoplay playsinline webkit-playsinline muted></video>
+    </div>
+
+    <!-- แถบข้อมูลและแถบเลือดด้านบน -->
+    <div id="top-hud">
+      <div class="top-bar-row">
+        <div id="room-badge" class="room-badge">ห้อง: ----</div>
+        <div class="top-controls">
+          <button id="btn-switch-cam" class="icon-btn">🔄 สลับกล้อง</button>
+          <button id="btn-leave-room" class="icon-btn">🚪 ออก</button>
+        </div>
+      </div>
+
+      <div class="hp-teams-row">
+        <div class="team-hp-box blue">
+          <div class="team-hp-header">
+            <span style="color:#60a5fa;">🔵 ทีมน้ำเงิน (BLUE)</span>
+            <span id="blue-team-status"></span>
+          </div>
+          <div id="blue-players-hp"></div>
+        </div>
+
+        <div class="team-hp-box red">
+          <div class="team-hp-header">
+            <span style="color:#f87171;">🔴 ทีมแดง (RED)</span>
+            <span id="red-team-status"></span>
+          </div>
+          <div id="red-players-hp"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- แบนเนอร์แจ้งเตือนเหตุการณ์สดจาก Admin หรือสถานะสกิล -->
+    <div id="event-banner" class="hidden"></div>
+
+    <!-- เป้าเล็งตรงกลางจอ + วงแหวนชาร์จพลัง -->
+    <div id="crosshair-container">
+      <svg id="charge-svg" viewBox="0 0 84 84">
+        <circle id="charge-ring-bg" cx="42" cy="42" r="36"></circle>
+        <circle id="charge-ring-progress" cx="42" cy="42" r="36"></circle>
+      </svg>
+      <div class="crosshair-dot"></div>
+    </div>
+
+    <!-- ข้อความแจ้งผลการยิง -->
+    <div id="hit-feedback"></div>
+
+    <!-- กล่องพยาบาลกลางจอจาก Admin Live Event -->
+    <div id="medkit-target" class="hidden">
+      <span style="font-size:1.6rem;">➕</span>
+      <span style="font-size:0.72rem;">+35 HP</span>
+    </div>
+
+    <!-- กล่องแชตคนดูบนหน้าจอผู้เล่น (มุมล่างซ้าย เหนือปุ่มสกิล 3 ปุ่ม, สูงสุด 3 บรรทัด) -->
+    <div id="player-chat-overlay"></div>
+
+    <!-- ปุ่มสกิลพิเศษ 3 ปุ่ม (มุมล่างซ้าย) -->
+    <div id="skill-bar">
+      <button id="skill-poison" class="skill-btn poison" data-skill="poison">
+        <span class="skill-icon">☠️</span>
+        <span>ติดพิษ</span>
+        <div class="skill-cd-overlay hidden"></div>
+      </button>
+      <button id="skill-stun" class="skill-btn stun" data-skill="stun">
+        <span class="skill-icon">⚡</span>
+        <span>สตั๊น</span>
+        <div class="skill-cd-overlay hidden"></div>
+      </button>
+      <button id="skill-stealth" class="skill-btn stealth" data-skill="stealth">
+        <span class="skill-icon">👻</span>
+        <span>หายตัว</span>
+        <div class="skill-cd-overlay hidden"></div>
+      </button>
+    </div>
+
+    <!-- ปุ่มยิง FIRE (มุมล่างขวา) แตะเพื่อยิงปกติ / กดแช่เพื่อชาร์จ -->
+    <button id="fire-btn" type="button">
+      <span>FIRE</span>
+      <small>กดแช่=ชาร์จ</small>
+    </button>
+
+    <!-- ช่องพิมพ์แชตสำหรับคนดู (Spectator) -->
+    <div id="spectator-chat-bar" class="hidden">
+      <input id="spectator-chat-input" type="text" maxlength="80" placeholder="พิมพ์ข้อความเชียร์ผู้เล่น..." autocomplete="off" />
+      <button id="spectator-chat-send" class="btn">ส่ง</button>
+    </div>
+  </section>
+
+  <!-- เอฟเฟกต์หน้าจอ: ติดพิษ, โดนยิง, สตั๊น -->
+  <div id="poison-overlay" class="hidden"></div>
+  <div id="damage-flash"></div>
+  <div id="stun-overlay" class="hidden">
+    <div style="font-size:3rem;">⚡</div>
+    <div>ถูกสตั๊น!</div>
+    <div id="stun-timer" style="font-size:1rem; margin-top:6px;">2.5s</div>
+  </div>
+
+  <!-- หน้าต่างสรุปผลเมื่อจบเกม -->
+  <div id="gameover-modal" class="hidden">
+    <div class="modal-box">
+      <h2 id="gameover-title">🏆 จบการแข่งขัน</h2>
+      <p id="gameover-desc"></p>
+      <button id="btn-back-lobby" class="btn btn-create">กลับสู่หน้า Lobby</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
